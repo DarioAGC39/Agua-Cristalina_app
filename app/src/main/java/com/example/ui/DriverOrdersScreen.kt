@@ -1,0 +1,1059 @@
+package com.example.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.CompanyPricing
+import com.example.data.DriverAccessoryPricing
+import com.example.data.OrderQuantities
+import com.example.data.OrderStatus
+import com.example.data.UiState
+import com.example.data.WaterOrder
+import com.example.data.WaterProduct
+import com.example.data.formatCop
+import com.example.data.formatDayLabel
+import com.example.data.formatTimeShort
+import com.example.util.copyAddressToClipboard
+import com.example.util.dialCustomer
+import com.example.util.openInMapChooser
+import com.example.util.openTurnByTurnNavigation
+import com.example.util.openWhatsAppCustomer
+import com.example.util.shareOrderReceipt
+import java.util.Locale
+
+private enum class DriverOrderFilter(val label: String) {
+    PENDING("Disponibles"),
+    EN_ROUTE("En curso"),
+    DELIVERED("Entregados"),
+}
+
+@Composable
+fun DriverOrdersScreen(
+    pendingOrdersState: UiState<List<WaterOrder>>,
+    driverOrdersState: UiState<List<WaterOrder>>,
+    companyPricing: CompanyPricing,
+    accessoryPricing: DriverAccessoryPricing,
+    isBusy: Boolean,
+    onClaimOrder: (String) -> Unit,
+    onDeliverOrder: (order: WaterOrder, finalTotalAmount: Long) -> Unit,
+    onCancelOrder: (String) -> Unit,
+    onDeleteCancelledManual: (String) -> Unit,
+    onLogManualOrder: (
+        customerName: String,
+        address: String,
+        phone: String,
+        notes: String,
+        markDeliveredNow: Boolean,
+        quantities: OrderQuantities,
+        customTotalOverride: Long?,
+        onSuccess: () -> Unit,
+    ) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var selectedFilter by remember { mutableStateOf(DriverOrderFilter.PENDING) }
+    var showManualSheet by remember { mutableStateOf(false) }
+    var orderToDeliver by remember { mutableStateOf<WaterOrder?>(null) }
+    var selectedOrderForRoute by remember { mutableStateOf<WaterOrder?>(null) }
+
+    val pendingList = (pendingOrdersState as? UiState.Success)?.data.orEmpty()
+    val driverList = (driverOrdersState as? UiState.Success)?.data.orEmpty()
+    val enRouteList = driverList.filter { it.parsedStatus == OrderStatus.EN_ROUTE }
+    val deliveredOrCancelled = driverList.filter {
+        it.parsedStatus == OrderStatus.DELIVERED || it.parsedStatus == OrderStatus.CANCELLED
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Text(
+                    text = "Pedidos y domicilios",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                    text = "Toca cualquier pedido para ver datos del cliente y guía de ruta",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DriverOrderFilter.entries.forEach { filter ->
+                        val count = when (filter) {
+                            DriverOrderFilter.PENDING -> pendingList.size
+                            DriverOrderFilter.EN_ROUTE -> enRouteList.size
+                            DriverOrderFilter.DELIVERED -> deliveredOrCancelled.size
+                        }
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { selectedFilter = filter },
+                            label = { Text("${filter.label} ($count)") },
+                            modifier = Modifier.testTag("driver_filter_${filter.name.lowercase()}"),
+                        )
+                    }
+                }
+            }
+
+            when (selectedFilter) {
+                DriverOrderFilter.PENDING -> {
+                    when (pendingOrdersState) {
+                        is UiState.Loading -> item { LoadingPlaceholder() }
+                        is UiState.Error -> item {
+                            EmptyStateCard(
+                                icon = Icons.Outlined.DeliveryDining,
+                                title = "Error al cargar",
+                                subtitle = pendingOrdersState.message,
+                            )
+                        }
+                        is UiState.Success -> {
+                            if (pendingList.isEmpty()) {
+                                item {
+                                    EmptyStateCard(
+                                        icon = Icons.Outlined.DeliveryDining,
+                                        title = "Sin pedidos pendientes",
+                                        subtitle = "Los pedidos de clientes aparecerán aquí en tiempo real. También puedes registrar una venta directa.",
+                                        actionLabel = "Registrar venta",
+                                        onAction = { showManualSheet = true },
+                                    )
+                                }
+                            } else {
+                                items(pendingList, key = { it.id }) { order ->
+                                    DriverOrderCard(
+                                        order = order,
+                                        onOpenDetails = { selectedOrderForRoute = order },
+                                        onClaim = { onClaimOrder(order.id) },
+                                        onDeliver = {},
+                                        onCancel = {},
+                                        onDelete = {},
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                DriverOrderFilter.EN_ROUTE -> {
+                    when (driverOrdersState) {
+                        is UiState.Loading -> item { LoadingPlaceholder() }
+                        is UiState.Error -> item {
+                            EmptyStateCard(
+                                icon = Icons.Outlined.DeliveryDining,
+                                title = "Error al cargar",
+                                subtitle = driverOrdersState.message,
+                            )
+                        }
+                        is UiState.Success -> {
+                            if (enRouteList.isEmpty()) {
+                                item {
+                                    EmptyStateCard(
+                                        icon = Icons.Outlined.DeliveryDining,
+                                        title = "Nada en camino",
+                                        subtitle = "Toma un pedido en «Disponibles» o registra uno manual para comenzar tu ruta.",
+                                    )
+                                }
+                            } else {
+                                items(enRouteList, key = { it.id }) { order ->
+                                    DriverOrderCard(
+                                        order = order,
+                                        onOpenDetails = { selectedOrderForRoute = order },
+                                        onClaim = {},
+                                        onDeliver = { orderToDeliver = order },
+                                        onCancel = { onCancelOrder(order.id) },
+                                        onDelete = {},
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                DriverOrderFilter.DELIVERED -> {
+                    when (driverOrdersState) {
+                        is UiState.Loading -> item { LoadingPlaceholder() }
+                        is UiState.Error -> item {
+                            EmptyStateCard(
+                                icon = Icons.Outlined.CheckCircle,
+                                title = "Error al cargar",
+                                subtitle = driverOrdersState.message,
+                            )
+                        }
+                        is UiState.Success -> {
+                            if (deliveredOrCancelled.isEmpty()) {
+                                item {
+                                    EmptyStateCard(
+                                        icon = Icons.Outlined.CheckCircle,
+                                        title = "Sin entregas registradas",
+                                        subtitle = "Cuando completes pedidos, aparecerán aquí y sumarán en tus ventas del día.",
+                                    )
+                                }
+                            } else {
+                                items(deliveredOrCancelled, key = { it.id }) { order ->
+                                    DriverOrderCard(
+                                        order = order,
+                                        onOpenDetails = { selectedOrderForRoute = order },
+                                        onClaim = {},
+                                        onDeliver = {},
+                                        onCancel = {},
+                                        onDelete = { onDeleteCancelledManual(order.id) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        ExtendedFloatingActionButton(
+            onClick = { showManualSheet = true },
+            icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+            text = { Text("Venta directa") },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+                .testTag("add_manual_order_fab"),
+        )
+    }
+
+    selectedOrderForRoute?.let { order ->
+        OrderDetailRouteSheet(
+            order = order,
+            onDismiss = { selectedOrderForRoute = null },
+            onClaim = {
+                onClaimOrder(order.id)
+                selectedOrderForRoute = null
+                selectedFilter = DriverOrderFilter.EN_ROUTE
+            },
+            onDeliver = {
+                selectedOrderForRoute = null
+                orderToDeliver = order
+            },
+            onCancel = {
+                onCancelOrder(order.id)
+                selectedOrderForRoute = null
+            },
+        )
+    }
+
+    if (showManualSheet) {
+        ManualOrderSheet(
+            companyPricing = companyPricing,
+            accessoryPricing = accessoryPricing,
+            isBusy = isBusy,
+            onDismiss = { showManualSheet = false },
+            onSave = { name, address, phone, notes, markDelivered, qty, customTotal ->
+                onLogManualOrder(name, address, phone, notes, markDelivered, qty, customTotal) {
+                    showManualSheet = false
+                }
+            },
+        )
+    }
+
+    orderToDeliver?.let { order ->
+        val suggestedTotal = if (order.hasVariableAccessories) {
+            companyPricing.calculateTotal(order.toQuantities(), accessoryPricing)
+        } else {
+            order.totalAmount
+        }
+        DeliverConfirmSheet(
+            order = order,
+            suggestedTotal = suggestedTotal,
+            isBusy = isBusy,
+            onDismiss = { orderToDeliver = null },
+            onConfirm = { finalTotal ->
+                onDeliverOrder(order, finalTotal)
+                orderToDeliver = null
+            },
+        )
+    }
+}
+
+@Composable
+private fun LoadingPlaceholder() {
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator()
+    }
+}
+
+@Composable
+private fun DriverOrderCard(
+    order: WaterOrder,
+    onOpenDetails: () -> Unit,
+    onClaim: () -> Unit,
+    onDeliver: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val context = LocalContext.current
+
+    Surface(
+        onClick = onOpenDetails,
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("driver_order_card_${order.id}"),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = order.customerName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${formatDayLabel(order.dayKey)} · ${formatTimeShort(order.createdAt)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                StatusPill(order.parsedStatus)
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = order.itemsSummary(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = formatCop(order.totalAmount),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = if (order.hasGpsLocation) Icons.Outlined.MyLocation else Icons.Outlined.LocationOn,
+                    contentDescription = null,
+                    tint = if (order.hasGpsLocation) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (order.hasGpsLocation) "${order.deliveryAddress} · GPS" else order.deliveryAddress,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            if (order.customerPhone.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Phone,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = order.customerPhone,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (order.notes.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Notes,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = order.notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onOpenDetails,
+                    modifier = Modifier.height(48.dp).testTag("route_guide_${order.id}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Directions,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Ver ruta")
+                }
+
+                when (order.parsedStatus) {
+                    OrderStatus.PENDING -> Button(
+                        onClick = onClaim,
+                        modifier = Modifier.height(48.dp).testTag("claim_order_${order.id}"),
+                    ) {
+                        Text("Tomar pedido")
+                    }
+                    OrderStatus.EN_ROUTE -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconButton(
+                            onClick = { openTurnByTurnNavigation(context, order) },
+                            modifier = Modifier.testTag("quick_nav_${order.id}"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Map,
+                                contentDescription = "Abrir navegación",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Button(
+                            onClick = onDeliver,
+                            modifier = Modifier.height(48.dp).testTag("deliver_order_${order.id}"),
+                        ) {
+                            Text("Entregado")
+                        }
+                    }
+                    OrderStatus.CANCELLED -> if (order.manualOrder) {
+                        IconButton(onClick = onDelete) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Eliminar registro cancelado",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    OrderStatus.DELIVERED -> TextButton(
+                        onClick = { shareOrderReceipt(context, order) },
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Recibo")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OrderDetailRouteSheet(
+    order: WaterOrder,
+    onDismiss: () -> Unit,
+    onClaim: () -> Unit,
+    onDeliver: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Cliente y guía de ruta",
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                StatusPill(order.parsedStatus)
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Person,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = order.customerName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = if (order.customerPhone.isNotBlank()) order.customerPhone else "Sin teléfono registrado",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { dialCustomer(context, order.customerPhone) },
+                            enabled = order.customerPhone.isNotBlank(),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("call_customer_button"),
+                        ) {
+                            Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Llamar")
+                        }
+                        OutlinedButton(
+                            onClick = { openWhatsAppCustomer(context, order) },
+                            enabled = order.customerPhone.isNotBlank(),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("whatsapp_customer_button"),
+                        ) {
+                            Icon(Icons.Outlined.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("WhatsApp")
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = if (order.hasGpsLocation) Icons.Outlined.MyLocation else Icons.Outlined.LocationOn,
+                                contentDescription = null,
+                                tint = if (order.hasGpsLocation) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Dirección de entrega",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = order.deliveryAddress,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                        IconButton(onClick = { copyAddressToClipboard(context, order.deliveryAddress) }) {
+                            Icon(
+                                imageVector = Icons.Outlined.ContentCopy,
+                                contentDescription = "Copiar dirección",
+                            )
+                        }
+                    }
+
+                    if (order.hasGpsLocation) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text(
+                                text = String.format(
+                                    Locale.US,
+                                    "GPS exacto disponible: %.5f, %.5f",
+                                    order.customerLat,
+                                    order.customerLng,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+
+                    if (order.notes.isNotBlank()) {
+                        Text(
+                            text = "Referencias: ${order.notes}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    Text(
+                        text = "${order.itemsSummary()} · Efectivo (${formatCop(order.totalAmount)})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Guía de ruta (sin costo de API)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    RouteStepRow("1", "Verifica los productos: ${order.itemsSummary()}.")
+                    RouteStepRow(
+                        "2",
+                        if (order.customerPhone.isNotBlank()) {
+                            "Si lo necesitas, avisa por WhatsApp o llamada antes de salir."
+                        } else {
+                            "Revisa las referencias de la dirección antes de salir."
+                        },
+                    )
+                    RouteStepRow(
+                        "3",
+                        if (order.hasGpsLocation) {
+                            "Inicia navegación directa al punto GPS exacto del cliente."
+                        } else {
+                            "Abre tu app de mapas favorita para guiarte hasta la dirección."
+                        },
+                    )
+                    RouteStepRow("4", "Cobra en efectivo contra entrega y marca Entregado para generar comprobante.")
+                }
+            }
+
+            Button(
+                onClick = { openTurnByTurnNavigation(context, order) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("start_navigation_button"),
+            ) {
+                Icon(Icons.Outlined.Directions, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Iniciar ruta hacia el cliente", fontWeight = FontWeight.Bold)
+            }
+
+            OutlinedButton(
+                onClick = { openInMapChooser(context, order) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("open_map_chooser_button"),
+            ) {
+                Icon(Icons.Outlined.Map, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Elegir app de mapas (Waze / Maps)")
+            }
+
+            when (order.parsedStatus) {
+                OrderStatus.PENDING -> Button(
+                    onClick = onClaim,
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sheet_claim_button"),
+                ) {
+                    Text("Tomar este pedido")
+                }
+                OrderStatus.EN_ROUTE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onCancel,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text("Cancelar")
+                    }
+                    Button(
+                        onClick = onDeliver,
+                        modifier = Modifier.weight(1.4f).height(48.dp).testTag("sheet_deliver_button"),
+                    ) {
+                        Text("Marcar entregado")
+                    }
+                }
+                OrderStatus.DELIVERED -> Button(
+                    onClick = { shareOrderReceipt(context, order) },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                ) {
+                    Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Compartir comprobante")
+                }
+                else -> Unit
+            }
+
+            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Cerrar")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteStepRow(stepNumber: String, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = stepNumber,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DeliverConfirmSheet(
+    order: WaterOrder,
+    suggestedTotal: Long,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (finalTotalAmount: Long) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var finalTotalText by remember(order.id, suggestedTotal) {
+        mutableStateOf(suggestedTotal.toString())
+    }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(text = "Confirmar entrega en efectivo", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                text = "${order.customerName} · ${order.itemsSummary()}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Payments,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = if (order.hasVariableAccessories) {
+                            "Este pedido incluye accesorios de precio variable. Verifica o ajusta el valor final cobrado al cliente."
+                        } else {
+                            "Pago recibido en efectivo contra entrega."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            OutlinedTextField(
+                value = finalTotalText,
+                onValueChange = { finalTotalText = it.filter(Char::isDigit).take(8) },
+                label = { Text("Total final cobrado (COP)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("deliver_final_total_input"),
+            )
+            Button(
+                onClick = {
+                    val finalAmount = finalTotalText.toLongOrNull() ?: suggestedTotal
+                    onConfirm(finalAmount)
+                },
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("confirm_delivery_button"),
+            ) {
+                Text("Confirmar entrega · ${formatCop(finalTotalText.toLongOrNull() ?: suggestedTotal)}")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ManualOrderSheet(
+    companyPricing: CompanyPricing,
+    accessoryPricing: DriverAccessoryPricing,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (
+        customerName: String,
+        address: String,
+        phone: String,
+        notes: String,
+        markDeliveredNow: Boolean,
+        quantities: OrderQuantities,
+        customTotalOverride: Long?,
+    ) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var quantities by remember { mutableStateOf(OrderQuantities(botellonQty = 1)) }
+    var customerName by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var customTotalText by remember { mutableStateOf("") }
+    var markDeliveredNow by remember { mutableStateOf(true) }
+
+    val totalItems = quantities.totalItems
+    val computedTotal = companyPricing.calculateTotal(quantities, accessoryPricing)
+    val customOverride = customTotalText.toLongOrNull()
+    val effectiveTotal = customOverride ?: computedTotal
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(text = "Registrar venta o pedido", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                text = "Ventas directas en efectivo. Los accesorios usan tus precios configurados en «Ganancias».",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            WaterProduct.entries.forEach { product ->
+                val qty = quantities.qtyOf(product)
+                val unitPrice = companyPricing.priceOf(product, accessoryPricing)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (product.variablePrice) "${product.title} *" else product.title,
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = formatCop(unitPrice),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    QuantityStepper(
+                        quantity = qty,
+                        onDecrement = { quantities = quantities.withQty(product, qty - 1) },
+                        onIncrement = { quantities = quantities.withQty(product, qty + 1) },
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = customTotalText,
+                onValueChange = { customTotalText = it.filter(Char::isDigit).take(8) },
+                label = { Text("Ajustar total final COP (opcional)") },
+                placeholder = { Text("Calculado: ${formatCop(computedTotal)}") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = customerName,
+                onValueChange = { if (it.length <= 80) customerName = it },
+                label = { Text("Cliente (opcional)") },
+                placeholder = { Text("Cliente directo") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = address,
+                onValueChange = { if (it.length <= 160) address = it },
+                label = { Text("Dirección o referencia (opcional)") },
+                placeholder = { Text("Venta directa") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { if (it.length <= 24) phone = it },
+                label = { Text("Teléfono (opcional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { if (it.length <= 200) notes = it },
+                label = { Text("Notas (opcional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Ya fue entregado", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Suma de inmediato a tus ventas en efectivo del día",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = markDeliveredNow, onCheckedChange = { markDeliveredNow = it })
+            }
+
+            Button(
+                onClick = {
+                    onSave(
+                        customerName,
+                        address,
+                        phone,
+                        notes,
+                        markDeliveredNow,
+                        quantities,
+                        customOverride,
+                    )
+                },
+                enabled = totalItems > 0 && !isBusy,
+                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_manual_order_button"),
+            ) {
+                Text(
+                    if (totalItems > 0) "Guardar · ${formatCop(effectiveTotal)}" else "Selecciona un producto",
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Cancelar")
+            }
+        }
+    }
+}

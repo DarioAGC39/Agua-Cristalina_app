@@ -1,0 +1,6 @@
+{
+  "name": "Agua Cristalina",
+  "description": "Pedidos y entregas de Agua Cristalina para clientes y domiciliarios, con cálculo de ventas y ganancias del día.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

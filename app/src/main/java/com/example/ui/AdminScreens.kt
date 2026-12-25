@@ -1,0 +1,743 @@
+package com.example.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PriceChange
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TwoWheeler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.example.data.AuthorizedDriver
+import com.example.data.CompanyPricing
+import com.example.data.OrderStatus
+import com.example.data.UiState
+import com.example.data.WaterOrder
+import com.example.data.WaterProduct
+import com.example.data.formatCop
+import com.example.data.formatDayLabel
+import com.example.data.formatTimeShort
+import com.example.util.shareOrderReceipt
+
+@Composable
+fun AdminDriversScreen(
+    driversState: UiState<List<AuthorizedDriver>>,
+    isBusy: Boolean,
+    onSaveDriver: (
+        email: String,
+        displayName: String,
+        phone: String,
+        vehicle: String,
+        active: Boolean,
+        exists: Boolean,
+        onDone: () -> Unit,
+    ) -> Unit,
+    onToggleActive: (AuthorizedDriver, Boolean) -> Unit,
+    onDeleteDriver: (AuthorizedDriver) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var editingDriver by remember { mutableStateOf<AuthorizedDriver?>(null) }
+    var showCreateSheet by remember { mutableStateOf(false) }
+    var driverToDelete by remember { mutableStateOf<AuthorizedDriver?>(null) }
+
+    val list = (driversState as? UiState.Success)?.data.orEmpty()
+    val activeCount = list.count { it.active }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.secondary,
+                                )
+                            )
+                        ),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Equipo autorizado",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White,
+                            )
+                            Text(
+                                text = "$activeCount activo${if (activeCount == 1) "" else "s"} de ${list.size} domiciliario${if (list.size == 1) "" else "s"}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.9f),
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                Text(
+                    text = "Solo los correos registrados y activos aquí pueden entrar en modo Domiciliario.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            when (driversState) {
+                is UiState.Loading -> item {
+                    Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+                is UiState.Error -> item {
+                    EmptyStateCard(
+                        icon = Icons.Outlined.DeliveryDining,
+                        title = "Error al cargar",
+                        subtitle = driversState.message,
+                    )
+                }
+                is UiState.Success -> {
+                    if (list.isEmpty()) {
+                        item {
+                            EmptyStateCard(
+                                icon = Icons.Outlined.TwoWheeler,
+                                title = "Aún no hay domiciliarios",
+                                subtitle = "Autoriza el correo Google de tu primer domiciliario para que pueda tomar pedidos y registrar ventas.",
+                                actionLabel = "Autorizar domiciliario",
+                                onAction = { showCreateSheet = true },
+                            )
+                        }
+                    } else {
+                        items(list, key = { it.email }) { driver ->
+                            AuthorizedDriverCard(
+                                driver = driver,
+                                onToggleActive = { onToggleActive(driver, it) },
+                                onEdit = { editingDriver = driver },
+                                onDelete = { driverToDelete = driver },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        ExtendedFloatingActionButton(
+            onClick = { showCreateSheet = true },
+            icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+            text = { Text("Nuevo domiciliario") },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+                .testTag("add_driver_fab"),
+        )
+    }
+
+    if (showCreateSheet || editingDriver != null) {
+        val current = editingDriver
+        AddEditDriverSheet(
+            existing = current,
+            isBusy = isBusy,
+            onDismiss = {
+                showCreateSheet = false
+                editingDriver = null
+            },
+            onSave = { email, name, phone, vehicle, active ->
+                onSaveDriver(email, name, phone, vehicle, active, current != null) {
+                    showCreateSheet = false
+                    editingDriver = null
+                }
+            },
+        )
+    }
+
+    driverToDelete?.let { driver ->
+        AlertDialog(
+            onDismissRequest = { driverToDelete = null },
+            title = { Text("Eliminar domiciliario") },
+            text = {
+                Text("¿Quitar el acceso de ${driver.displayName} (${driver.email})? Ya no podrá tomar pedidos ni usar el modo Domiciliario.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteDriver(driver)
+                        driverToDelete = null
+                    },
+                ) {
+                    Text("Eliminar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { driverToDelete = null }) {
+                    Text("Cancelar")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun AuthorizedDriverCard(
+    driver: AuthorizedDriver,
+    onToggleActive: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (driver.active) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+        ),
+        modifier = Modifier.fillMaxWidth().testTag("driver_admin_card_${driver.email}"),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = driver.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = driver.email,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    val meta = listOfNotNull(
+                        driver.phone.takeIf { it.isNotBlank() },
+                        driver.vehicle.takeIf { it.isNotBlank() },
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Switch(
+                    checked = driver.active,
+                    onCheckedChange = onToggleActive,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (driver.active) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                ) {
+                    Text(
+                        text = if (driver.active) "Activo" else "Suspendido",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (driver.active) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                Row {
+                    IconButton(onClick = onEdit) {
+                        Icon(
+                            imageVector = Icons.Outlined.Edit,
+                            contentDescription = "Editar domiciliario",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteOutline,
+                            contentDescription = "Eliminar domiciliario",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddEditDriverSheet(
+    existing: AuthorizedDriver?,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (email: String, name: String, phone: String, vehicle: String, active: Boolean) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var email by remember { mutableStateOf(existing?.email.orEmpty()) }
+    var name by remember { mutableStateOf(existing?.displayName.orEmpty()) }
+    var phone by remember { mutableStateOf(existing?.phone.orEmpty()) }
+    var vehicle by remember { mutableStateOf(existing?.vehicle.orEmpty()) }
+    var active by remember { mutableStateOf(existing?.active ?: true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = if (existing == null) "Autorizar domiciliario" else "Editar domiciliario",
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            Text(
+                text = "El domiciliario deberá iniciar sesión con exactamente este correo de Google.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = {
+                    if (it.length <= 80) name = it
+                    error = null
+                },
+                label = { Text("Nombre completo *") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("driver_name_input"),
+            )
+            OutlinedTextField(
+                value = email,
+                onValueChange = {
+                    if (it.length <= 160) email = it.trim()
+                    error = null
+                },
+                label = { Text("Correo Google *") },
+                placeholder = { Text("ejemplo@gmail.com") },
+                enabled = existing == null,
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("driver_email_input"),
+            )
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { if (it.length <= 24) phone = it },
+                label = { Text("Teléfono / WhatsApp (opcional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = vehicle,
+                onValueChange = { if (it.length <= 60) vehicle = it },
+                label = { Text("Moto / Vehículo / Placa (opcional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Acceso habilitado", style = MaterialTheme.typography.titleSmall)
+                Switch(checked = active, onCheckedChange = { active = it })
+            }
+            if (error != null) {
+                Text(
+                    text = error.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Button(
+                onClick = {
+                    val cleanEmail = email.trim().lowercase()
+                    val cleanName = name.trim()
+                    when {
+                        cleanName.isBlank() -> error = "Ingresa el nombre del domiciliario."
+                        !cleanEmail.contains("@") || cleanEmail.length < 5 ->
+                            error = "Ingresa un correo Google válido."
+                        else -> onSave(cleanEmail, cleanName, phone.trim(), vehicle.trim(), active)
+                    }
+                },
+                enabled = !isBusy,
+                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("save_driver_button"),
+            ) {
+                Text(if (existing == null) "Autorizar acceso" else "Guardar cambios")
+            }
+            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Text("Cancelar")
+            }
+        }
+    }
+}
+
+@Composable
+fun AdminPricingScreen(
+    current: CompanyPricing,
+    isBusy: Boolean,
+    onSavePricing: (CompanyPricing) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var bCost by remember(current.updatedAt, current.botellonCost) { mutableStateOf(current.botellonCost.toString()) }
+    var bPrice by remember(current.updatedAt, current.botellonPrice) { mutableStateOf(current.botellonPrice.toString()) }
+    var pCost by remember(current.updatedAt, current.paca24Cost) { mutableStateOf(current.paca24Cost.toString()) }
+    var pPrice by remember(current.updatedAt, current.paca24Price) { mutableStateOf(current.paca24Price.toString()) }
+    var boCost by remember(current.updatedAt, current.bolsa6lCost) { mutableStateOf(current.bolsa6lCost.toString()) }
+    var boPrice by remember(current.updatedAt, current.bolsa6lPrice) { mutableStateOf(current.bolsa6lPrice.toString()) }
+    var hCost by remember(current.updatedAt, current.hielo3kgCost) { mutableStateOf(current.hielo3kgCost.toString()) }
+    var hPrice by remember(current.updatedAt, current.hielo3kgPrice) { mutableStateOf(current.hielo3kgPrice.toString()) }
+
+    var bnCost by remember(current.updatedAt, current.botellonNuevoCost) { mutableStateOf(current.botellonNuevoCost.toString()) }
+    var bnRef by remember(current.updatedAt, current.botellonNuevoRefPrice) { mutableStateOf(current.botellonNuevoRefPrice.toString()) }
+    var vCost by remember(current.updatedAt, current.valvulaCost) { mutableStateOf(current.valvulaCost.toString()) }
+    var vRef by remember(current.updatedAt, current.valvulaRefPrice) { mutableStateOf(current.valvulaRefPrice.toString()) }
+    var baseCost by remember(current.updatedAt, current.baseCost) { mutableStateOf(current.baseCost.toString()) }
+    var baseRef by remember(current.updatedAt, current.baseRefPrice) { mutableStateOf(current.baseRefPrice.toString()) }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.PriceChange,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Precios oficiales",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+            }
+            Text(
+                text = "Los cambios se aplican al instante para clientes y domiciliarios.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Productos con precio fijo",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    PricePairFields(WaterProduct.BOTELLON.title, bCost, { bCost = it }, bPrice, { bPrice = it })
+                    PricePairFields(WaterProduct.PACA_24.title, pCost, { pCost = it }, pPrice, { pPrice = it })
+                    PricePairFields(WaterProduct.BOLSA_6L.title, boCost, { boCost = it }, boPrice, { boPrice = it })
+                    PricePairFields(WaterProduct.HIELO_3KG.title, hCost, { hCost = it }, hPrice, { hPrice = it })
+                }
+            }
+        }
+
+        item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Accesorios (referencia)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Cada domiciliario fija su propio precio final al cliente para estos productos.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    PricePairFields(WaterProduct.BOTELLON_NUEVO.title, bnCost, { bnCost = it }, bnRef, { bnRef = it })
+                    PricePairFields(WaterProduct.VALVULA.title, vCost, { vCost = it }, vRef, { vRef = it })
+                    PricePairFields(WaterProduct.BASE_BOTELLON.title, baseCost, { baseCost = it }, baseRef, { baseRef = it })
+                }
+            }
+        }
+
+        item {
+            Button(
+                onClick = {
+                    onSavePricing(
+                        current.copy(
+                            botellonCost = bCost.toLongOrNull() ?: current.botellonCost,
+                            botellonPrice = bPrice.toLongOrNull() ?: current.botellonPrice,
+                            paca24Cost = pCost.toLongOrNull() ?: current.paca24Cost,
+                            paca24Price = pPrice.toLongOrNull() ?: current.paca24Price,
+                            bolsa6lCost = boCost.toLongOrNull() ?: current.bolsa6lCost,
+                            bolsa6lPrice = boPrice.toLongOrNull() ?: current.bolsa6lPrice,
+                            hielo3kgCost = hCost.toLongOrNull() ?: current.hielo3kgCost,
+                            hielo3kgPrice = hPrice.toLongOrNull() ?: current.hielo3kgPrice,
+                            botellonNuevoCost = bnCost.toLongOrNull() ?: current.botellonNuevoCost,
+                            botellonNuevoRefPrice = bnRef.toLongOrNull() ?: current.botellonNuevoRefPrice,
+                            valvulaCost = vCost.toLongOrNull() ?: current.valvulaCost,
+                            valvulaRefPrice = vRef.toLongOrNull() ?: current.valvulaRefPrice,
+                            baseCost = baseCost.toLongOrNull() ?: current.baseCost,
+                            baseRefPrice = baseRef.toLongOrNull() ?: current.baseRefPrice,
+                        )
+                    )
+                },
+                enabled = !isBusy,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("save_company_pricing_button"),
+            ) {
+                Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Guardar precios oficiales", fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+fun AdminOrdersOverviewScreen(
+    ordersState: UiState<List<WaterOrder>>,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val orders = (ordersState as? UiState.Success)?.data.orEmpty()
+    val pendingCount = orders.count { it.parsedStatus == OrderStatus.PENDING }
+    val enRouteCount = orders.count { it.parsedStatus == OrderStatus.EN_ROUTE }
+    val deliveredOrders = orders.filter { it.parsedStatus == OrderStatus.DELIVERED }
+    val totalCashSales = deliveredOrders.sumOf { it.totalAmount }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Text(
+                text = "Pedidos de la empresa",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AdminStatChip("Pendientes", pendingCount.toString(), MaterialTheme.colorScheme.secondaryContainer, Modifier.weight(1f))
+                AdminStatChip("En ruta", enRouteCount.toString(), MaterialTheme.colorScheme.primaryContainer, Modifier.weight(1f))
+                AdminStatChip("Entregados", deliveredOrders.size.toString(), MaterialTheme.colorScheme.tertiaryContainer, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Total cobrado en efectivo", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = formatCop(totalCashSales),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+
+        when (ordersState) {
+            is UiState.Loading -> item {
+                Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            is UiState.Error -> item {
+                EmptyStateCard(
+                    icon = Icons.Outlined.ReceiptLong,
+                    title = "No se pudieron cargar los pedidos",
+                    subtitle = ordersState.message,
+                )
+            }
+            is UiState.Success -> {
+                if (orders.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Outlined.ReceiptLong,
+                            title = "Aún no hay pedidos",
+                            subtitle = "Cuando los clientes o domiciliarios registren movimientos aparecerán aquí.",
+                        )
+                    }
+                } else {
+                    items(orders, key = { it.id }) { order ->
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${order.customerName} · ${formatDayLabel(order.dayKey)} ${formatTimeShort(order.createdAt)}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    StatusPill(order.parsedStatus)
+                                }
+                                Text(
+                                    text = order.itemsSummary(),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = order.deliveryAddress + if (order.driverName.isNotBlank()) " · Dom: ${order.driverName}" else "",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Efectivo · ${formatCop(order.totalAmount)}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    if (order.parsedStatus == OrderStatus.DELIVERED) {
+                                        TextButton(onClick = { shareOrderReceipt(context, order) }) {
+                                            Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Recibo")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminStatChip(
+    label: String,
+    value: String,
+    bgColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        modifier = modifier,
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}

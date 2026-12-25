@@ -1,0 +1,439 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailDocId(id) {
+      return id is string && id.size() >= 5 && id.size() <= 160 && id.matches('^[a-z0-9._%+\\-@]+$');
+    }
+
+    function isValidDayKey(dayKey) {
+      return dayKey is string && dayKey.size() == 10 && dayKey.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidPrice(value) {
+      return value is int && value >= 0 && value <= 5000000;
+    }
+
+    function isValidQty(value) {
+      return value is int && value >= 0 && value <= 500;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email == 'dario.guerrero@est.iudigital.edu.co')
+      );
+    }
+
+    function isAuthorizedDriver() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/authorized_drivers/$(request.auth.token.email.lower())) &&
+        get(/databases/$(database)/documents/authorized_drivers/$(request.auth.token.email.lower())).data.active == true;
+    }
+
+    function isDriverOrAdmin() {
+      return isAdmin() || isAuthorizedDriver();
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role in ['CLIENT', 'DRIVER', 'ADMIN'] &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
+        (!('defaultAddress' in data) || (data.defaultAddress is string && data.defaultAddress.size() <= 160)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuthorizedDriver(data) {
+      return data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
+        (!('vehicle' in data) || (data.vehicle is string && data.vehicle.size() <= 60)) &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCompanyPricing(data) {
+      return isValidPrice(data.botellonPrice) && isValidPrice(data.botellonCost) &&
+        isValidPrice(data.paca24Price) && isValidPrice(data.paca24Cost) &&
+        isValidPrice(data.bolsa6lPrice) && isValidPrice(data.bolsa6lCost) &&
+        isValidPrice(data.hielo3kgPrice) && isValidPrice(data.hielo3kgCost) &&
+        isValidPrice(data.botellonNuevoRefPrice) && isValidPrice(data.botellonNuevoCost) &&
+        isValidPrice(data.valvulaRefPrice) && isValidPrice(data.valvulaCost) &&
+        isValidPrice(data.baseRefPrice) && isValidPrice(data.baseCost) &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDriverAccessoryPricing(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        isValidPrice(data.botellonNuevoPrice) && isValidPrice(data.botellonNuevoCost) &&
+        isValidPrice(data.valvulaPrice) && isValidPrice(data.valvulaCost) &&
+        isValidPrice(data.basePrice) && isValidPrice(data.baseCost) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDailyExpense(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        isValidDayKey(data.dayKey) &&
+        data.category in ['FUEL', 'MAINTENANCE', 'PARKING', 'SUPPLIES', 'OTHER'] &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 100 &&
+        data.amount is int && data.amount >= 1 && data.amount <= 10000000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOrder(data) {
+      return data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        (!('driverId' in data) || (data.driverId is string && data.driverId.size() >= 1 && data.driverId.size() <= 128)) &&
+        (!('driverName' in data) || (data.driverName is string && data.driverName.size() <= 80)) &&
+        data.deliveryAddress is string && data.deliveryAddress.size() >= 3 && data.deliveryAddress.size() <= 160 &&
+        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 24)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 200)) &&
+        (!('customerLat' in data) || (data.customerLat is number && data.customerLat >= -90 && data.customerLat <= 90)) &&
+        (!('customerLng' in data) || (data.customerLng is number && data.customerLng >= -180 && data.customerLng <= 180)) &&
+        data.paymentMethod == 'CASH' &&
+        data.status in ['PENDING', 'EN_ROUTE', 'DELIVERED', 'CANCELLED'] &&
+        isValidDayKey(data.dayKey) &&
+        isValidQty(data.botellonQty) &&
+        isValidQty(data.paca24Qty) &&
+        isValidQty(data.bolsa6lQty) &&
+        isValidQty(data.hielo3kgQty) &&
+        isValidQty(data.botellonNuevoQty) &&
+        isValidQty(data.valvulaQty) &&
+        isValidQty(data.baseQty) &&
+        data.totalItems is int && data.totalItems >= 1 && data.totalItems <= 2000 &&
+        data.totalItems == (
+          data.botellonQty + data.paca24Qty + data.bolsa6lQty + data.hielo3kgQty +
+          data.botellonNuevoQty + data.valvulaQty + data.baseQty
+        ) &&
+        data.totalAmount is int && data.totalAmount >= 0 && data.totalAmount <= 50000000 &&
+        (!('estimatedCost' in data) || (data.estimatedCost is int && data.estimatedCost >= 0 && data.estimatedCost <= 50000000)) &&
+        data.manualOrder is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt) &&
+        (!('deliveredAt' in data) || isValidTimestamp(data.deliveredAt));
+    }
+
+    // Company-wide admins registry (read-only from client except existing admins)
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && (request.auth.uid == adminUid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Authorized drivers allowlist: ONLY Admin creates, modifies, suspends, or deletes
+    match /authorized_drivers/{driverEmail} {
+      allow get: if isSignedIn() && isValidEmailDocId(driverEmail) && (
+        isAdmin() ||
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email is string &&
+         request.auth.token.email.lower() == driverEmail)
+      );
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidEmailDocId(driverEmail) &&
+        incoming().email.lower() == driverEmail &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().keys().hasAll(['email', 'displayName', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['email', 'displayName', 'phone', 'vehicle', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidAuthorizedDriver(incoming());
+
+      allow update: if isValidAuthorizedDriver(incoming()) &&
+        isAdmin() &&
+        isValidEmailDocId(driverEmail) &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'vehicle', 'active', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidEmailDocId(driverEmail);
+    }
+
+    // Official company pricing: readable by any signed-in user, editable ONLY by Admin
+    match /config/{configId} {
+      allow get: if isSignedIn() && configId == 'pricing';
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+        configId == 'pricing' &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().keys().hasAll([
+          'botellonPrice', 'botellonCost', 'paca24Price', 'paca24Cost',
+          'bolsa6lPrice', 'bolsa6lCost', 'hielo3kgPrice', 'hielo3kgCost',
+          'botellonNuevoRefPrice', 'botellonNuevoCost',
+          'valvulaRefPrice', 'valvulaCost', 'baseRefPrice', 'baseCost',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'botellonPrice', 'botellonCost', 'paca24Price', 'paca24Cost',
+          'bolsa6lPrice', 'bolsa6lCost', 'hielo3kgPrice', 'hielo3kgCost',
+          'botellonNuevoRefPrice', 'botellonNuevoCost',
+          'valvulaRefPrice', 'valvulaCost', 'baseRefPrice', 'baseCost',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidCompanyPricing(incoming());
+
+      allow update: if isValidCompanyPricing(incoming()) &&
+        isAdmin() &&
+        configId == 'pricing' &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'botellonPrice', 'botellonCost', 'paca24Price', 'paca24Cost',
+          'bolsa6lPrice', 'bolsa6lCost', 'hielo3kgPrice', 'hielo3kgCost',
+          'botellonNuevoRefPrice', 'botellonNuevoCost',
+          'valvulaRefPrice', 'valvulaCost', 'baseRefPrice', 'baseCost',
+          'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      // Clients can ONLY self-register as CLIENT. DRIVER/ADMIN roles strictly require authorization.
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll(['userId', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'email', 'displayName', 'role', 'phone', 'defaultAddress', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming()) &&
+        (
+          incoming().role == 'CLIENT' ||
+          (incoming().role == 'DRIVER' && isAuthorizedDriver()) ||
+          (incoming().role == 'ADMIN' && isAdmin())
+        );
+
+      // Users CANNOT escalate their own role to DRIVER or ADMIN.
+      allow update: if isValidUserProfile(incoming()) &&
+        isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'role', 'phone', 'defaultAddress', 'updatedAt']) &&
+        (
+          incoming().role == existing().role ||
+          incoming().role == 'CLIENT' ||
+          (incoming().role == 'DRIVER' && isAuthorizedDriver()) ||
+          (incoming().role == 'ADMIN' && isAdmin())
+        );
+
+      allow delete: if false;
+
+      match /settings/{settingId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(settingId) && (request.auth.uid == userId || isAdmin());
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isDriverOrAdmin() &&
+          isValidId(userId) &&
+          settingId == 'accessories' &&
+          request.auth.uid == userId &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'botellonNuevoPrice', 'botellonNuevoCost',
+            'valvulaPrice', 'valvulaCost', 'basePrice', 'baseCost',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'botellonNuevoPrice', 'botellonNuevoCost',
+            'valvulaPrice', 'valvulaCost', 'basePrice', 'baseCost',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidDriverAccessoryPricing(incoming());
+
+        allow update: if isValidDriverAccessoryPricing(incoming()) &&
+          isDriverOrAdmin() &&
+          isValidId(userId) &&
+          settingId == 'accessories' &&
+          request.auth.uid == userId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'botellonNuevoPrice', 'botellonNuevoCost',
+            'valvulaPrice', 'valvulaCost', 'basePrice', 'baseCost',
+            'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(expenseId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isDriverOrAdmin() &&
+          isValidId(userId) &&
+          isValidId(expenseId) &&
+          request.auth.uid == userId &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll(['userId', 'dayKey', 'category', 'description', 'amount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'dayKey', 'category', 'description', 'amount', 'createdAt', 'updatedAt']) &&
+          isValidDailyExpense(incoming());
+
+        allow update: if isValidDailyExpense(incoming()) &&
+          isDriverOrAdmin() &&
+          isValidId(userId) &&
+          isValidId(expenseId) &&
+          request.auth.uid == userId &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['dayKey', 'category', 'description', 'amount', 'updatedAt']);
+
+        allow delete: if isDriverOrAdmin() && isValidId(userId) && isValidId(expenseId) && request.auth.uid == userId;
+      }
+    }
+
+    match /orders/{orderId} {
+      allow get: if isSignedIn() &&
+        isValidId(orderId) &&
+        (
+          existing().customerId == request.auth.uid ||
+          existing().driverId == request.auth.uid ||
+          isAdmin() ||
+          (existing().status == 'PENDING' && isAuthorizedDriver())
+        );
+
+      // Queries must filter by customerId == uid, driverId == uid, or status == 'PENDING' (no get() in list)
+      allow list: if isSignedIn() &&
+        (
+          resource.data.customerId == request.auth.uid ||
+          resource.data.driverId == request.auth.uid ||
+          resource.data.status == 'PENDING' ||
+          isAdmin()
+        );
+
+      allow create: if isSignedIn() &&
+        isValidId(orderId) &&
+        incoming().keys().hasAll([
+          'customerId', 'customerName', 'deliveryAddress', 'paymentMethod', 'status',
+          'dayKey', 'botellonQty', 'paca24Qty', 'bolsa6lQty', 'hielo3kgQty',
+          'botellonNuevoQty', 'valvulaQty', 'baseQty',
+          'totalItems', 'totalAmount', 'manualOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'customerId', 'customerName', 'driverId', 'driverName', 'deliveryAddress',
+          'customerPhone', 'notes', 'customerLat', 'customerLng', 'paymentMethod', 'status', 'dayKey',
+          'botellonQty', 'paca24Qty', 'bolsa6lQty', 'hielo3kgQty',
+          'botellonNuevoQty', 'valvulaQty', 'baseQty',
+          'totalItems', 'totalAmount', 'estimatedCost', 'manualOrder',
+          'createdAt', 'updatedAt', 'deliveredAt'
+        ]) &&
+        isValidOrder(incoming()) &&
+        (
+          // Client creates a pending cash-on-delivery order
+          (
+            incoming().customerId == request.auth.uid &&
+            incoming().manualOrder == false &&
+            incoming().status == 'PENDING' &&
+            !('driverId' in incoming()) &&
+            !('driverName' in incoming()) &&
+            !('deliveredAt' in incoming())
+          ) ||
+          // ONLY authorized driver or admin can log manual direct sales
+          (
+            isDriverOrAdmin() &&
+            incoming().customerId == request.auth.uid &&
+            incoming().manualOrder == true &&
+            ('driverId' in incoming()) &&
+            incoming().driverId == request.auth.uid &&
+            incoming().status in ['EN_ROUTE', 'DELIVERED']
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(orderId) &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status != 'DELIVERED' &&
+        existing().status != 'CANCELLED' &&
+        (
+          // Action: Customer cancels pending order
+          (
+            existing().customerId == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().status == 'CANCELLED' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Driver/Admin actions (evaluated once)
+          (
+            isDriverOrAdmin() && (
+              // Claim a pending order
+              (
+                existing().status == 'PENDING' &&
+                !('driverId' in existing()) &&
+                incoming().driverId == request.auth.uid &&
+                incoming().status == 'EN_ROUTE' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['driverId', 'driverName', 'status', 'updatedAt'])
+              ) ||
+              // Assigned driver marks order as delivered (can adjust final totalAmount/estimatedCost for custom-priced accessories)
+              (
+                ('driverId' in existing()) &&
+                existing().driverId == request.auth.uid &&
+                existing().status == 'EN_ROUTE' &&
+                incoming().driverId == existing().driverId &&
+                incoming().status == 'DELIVERED' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'totalAmount', 'estimatedCost', 'deliveredAt', 'updatedAt'])
+              ) ||
+              // Assigned driver cancels an en-route order
+              (
+                ('driverId' in existing()) &&
+                existing().driverId == request.auth.uid &&
+                existing().status == 'EN_ROUTE' &&
+                incoming().driverId == existing().driverId &&
+                incoming().status == 'CANCELLED' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+            )
+          )
+        ) &&
+        isValidOrder(incoming());
+
+      allow delete: if isDriverOrAdmin() &&
+        isValidId(orderId) &&
+        existing().customerId == request.auth.uid &&
+        existing().manualOrder == true &&
+        existing().status == 'CANCELLED';
+    }
+  }
+}

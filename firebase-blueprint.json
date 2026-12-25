@@ -1,0 +1,173 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil de usuario de Agua Cristalina. Clientes solo pueden tener rol CLIENT; DRIVER y ADMIN requieren autorización.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["CLIENT", "DRIVER", "ADMIN"] },
+        "phone": { "type": "string" },
+        "defaultAddress": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AuthorizedDriver": {
+      "title": "AuthorizedDriver",
+      "description": "Cuenta de domiciliario autorizada exclusivamente por el administrador de Agua Cristalina.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Correo Google en minúsculas (igual al ID del documento)." },
+        "displayName": { "type": "string" },
+        "phone": { "type": "string" },
+        "vehicle": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["email", "displayName", "active", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CompanyPricing": {
+      "title": "CompanyPricing",
+      "description": "Precios oficiales al cliente y costos al domiciliario fijados por el administrador.",
+      "type": "object",
+      "properties": {
+        "botellonPrice": { "type": "integer" },
+        "botellonCost": { "type": "integer" },
+        "paca24Price": { "type": "integer" },
+        "paca24Cost": { "type": "integer" },
+        "bolsa6lPrice": { "type": "integer" },
+        "bolsa6lCost": { "type": "integer" },
+        "hielo3kgPrice": { "type": "integer" },
+        "hielo3kgCost": { "type": "integer" },
+        "botellonNuevoRefPrice": { "type": "integer" },
+        "botellonNuevoCost": { "type": "integer" },
+        "valvulaRefPrice": { "type": "integer" },
+        "valvulaCost": { "type": "integer" },
+        "baseRefPrice": { "type": "integer" },
+        "baseCost": { "type": "integer" },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "botellonPrice", "botellonCost",
+        "paca24Price", "paca24Cost",
+        "bolsa6lPrice", "bolsa6lCost",
+        "hielo3kgPrice", "hielo3kgCost",
+        "botellonNuevoRefPrice", "botellonNuevoCost",
+        "valvulaRefPrice", "valvulaCost",
+        "baseRefPrice", "baseCost",
+        "updatedBy", "createdAt", "updatedAt"
+      ]
+    },
+    "DriverAccessoryPricing": {
+      "title": "DriverAccessoryPricing",
+      "description": "Precios personalizados por el domiciliario para botellón nuevo con agua, válvulas y bases.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "botellonNuevoPrice": { "type": "integer" },
+        "botellonNuevoCost": { "type": "integer" },
+        "valvulaPrice": { "type": "integer" },
+        "valvulaCost": { "type": "integer" },
+        "basePrice": { "type": "integer" },
+        "baseCost": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "botellonNuevoPrice", "botellonNuevoCost",
+        "valvulaPrice", "valvulaCost",
+        "basePrice", "baseCost",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "DailyExpense": {
+      "title": "DailyExpense",
+      "description": "Gasto operativo diario del domiciliario.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dayKey": { "type": "string" },
+        "category": { "type": "string", "enum": ["FUEL", "MAINTENANCE", "PARKING", "SUPPLIES", "OTHER"] },
+        "description": { "type": "string" },
+        "amount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "dayKey", "category", "description", "amount", "createdAt", "updatedAt"]
+    },
+    "WaterOrder": {
+      "title": "WaterOrder",
+      "description": "Pedido de Agua Cristalina con pago en efectivo contra entrega.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "driverId": { "type": "string" },
+        "driverName": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "notes": { "type": "string" },
+        "customerLat": { "type": "number" },
+        "customerLng": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["CASH"] },
+        "status": { "type": "string", "enum": ["PENDING", "EN_ROUTE", "DELIVERED", "CANCELLED"] },
+        "dayKey": { "type": "string" },
+        "botellonQty": { "type": "integer" },
+        "paca24Qty": { "type": "integer" },
+        "bolsa6lQty": { "type": "integer" },
+        "hielo3kgQty": { "type": "integer" },
+        "botellonNuevoQty": { "type": "integer" },
+        "valvulaQty": { "type": "integer" },
+        "baseQty": { "type": "integer" },
+        "totalItems": { "type": "integer" },
+        "totalAmount": { "type": "integer" },
+        "estimatedCost": { "type": "integer" },
+        "manualOrder": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "deliveredAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "customerId", "customerName", "deliveryAddress", "paymentMethod", "status", "dayKey",
+        "botellonQty", "paca24Qty", "bolsa6lQty", "hielo3kgQty",
+        "botellonNuevoQty", "valvulaQty", "baseQty",
+        "totalItems", "totalAmount", "manualOrder", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfil privado de usuario."
+    },
+    "/users/{userId}/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/DriverAccessoryPricing" },
+      "description": "Precios personalizados de accesorios del domiciliario."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/DailyExpense" },
+      "description": "Gastos operativos diarios del domiciliario."
+    },
+    "/authorized_drivers/{driverEmail}": {
+      "schema": { "$ref": "#/entities/AuthorizedDriver" },
+      "description": "Lista blanca de domiciliarios creados exclusivamente por el administrador."
+    },
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/CompanyPricing" },
+      "description": "Precios y costos oficiales de la empresa (solo el admin puede modificarlos)."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/WaterOrder" },
+      "description": "Pedidos de clientes y ventas directas de domiciliarios."
+    }
+  }
+}
