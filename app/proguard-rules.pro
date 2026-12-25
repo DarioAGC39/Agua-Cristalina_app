@@ -23,3 +23,11 @@
 -keepattributes *Annotation*,Signature
 -keep class com.example.data.** { *; }
 -keepclassmembers class com.example.data.** { *; }
+
+# Strip verbose, debug, and info logs in release builds
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+

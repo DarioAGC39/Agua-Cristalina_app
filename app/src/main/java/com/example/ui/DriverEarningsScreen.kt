@@ -147,7 +147,7 @@ fun DriverEarningsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Ganancia neta · ${formatDayLabel(dayKey)}",
+                            text = "Tu ganancia neta · ${formatDayLabel(dayKey)}",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White.copy(alpha = 0.9f),
                         )
@@ -183,6 +183,7 @@ fun DriverEarningsScreen(
                     Spacer(Modifier.height(14.dp))
                     EquationBreakdownBar(
                         productCost = summary.productCost,
+                        motoRentalCost = summary.motoRentalCost,
                         operatingExpenses = summary.operatingExpenses,
                         netProfit = summary.netProfit.coerceAtLeast(0L),
                     )
@@ -203,8 +204,15 @@ fun DriverEarningsScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    BalanceLine("(+) Ventas brutas", formatCop(summary.grossSales), MaterialTheme.colorScheme.primary)
-                    BalanceLine("(-) Costo domiciliario", "-${formatCop(summary.productCost)}", MaterialTheme.colorScheme.onSurfaceVariant)
+                    BalanceLine("(+) Total cobrado al cliente", formatCop(summary.grossSales), MaterialTheme.colorScheme.primary)
+                    BalanceLine("(-) Entregar a la empresa", "-${formatCop(summary.productCost)}", MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (summary.motoRentalCost > 0L) {
+                        BalanceLine(
+                            "(-) Alquiler de moto (fijo)",
+                            "-${formatCop(summary.motoRentalCost)}",
+                            MaterialTheme.colorScheme.secondary,
+                        )
+                    }
                     BalanceLine("(-) Gastos operativos", "-${formatCop(summary.operatingExpenses)}", MaterialTheme.colorScheme.error)
                     Box(
                         modifier = Modifier
@@ -213,7 +221,7 @@ fun DriverEarningsScreen(
                             .background(MaterialTheme.colorScheme.outlineVariant),
                     )
                     BalanceLine(
-                        "(=) Ganancia neta",
+                        "(=) Tu ganancia neta",
                         formatCop(summary.netProfit),
                         if (summary.netProfit >= 0L) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                         bold = true,
@@ -289,11 +297,59 @@ fun DriverEarningsScreen(
             }
         }
 
+        if (summary.motoRentalCost > 0L) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f)),
+                    modifier = Modifier.fillMaxWidth().testTag("fixed_moto_rental_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = "Costo fijo asignado",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = "Alquiler de moto (fijo diario)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "Valor fijo asignado por el administrador",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "-${formatCop(summary.motoRentalCost)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
+                }
+            }
+        }
+
         if (expensesToday.isEmpty()) {
             item {
                 EmptyStateCard(
                     icon = Icons.Outlined.LocalGasStation,
-                    title = "Sin gastos registrados",
+                    title = "Sin otros gastos registrados",
                     subtitle = "Agrega gasolina, parqueadero o mantenimiento para ver tu utilidad real del día.",
                 )
             }
@@ -339,6 +395,7 @@ fun DriverEarningsScreen(
             QuickProfitSimulatorCard(
                 companyPricing = companyPricing,
                 accessoryPricing = accessoryPricing,
+                motoRentalCost = summary.motoRentalCost,
             )
         }
     }
@@ -376,7 +433,7 @@ private fun MarginTableRow(title: String, price: Long, cost: Long) {
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                text = "Cliente ${formatCop(price)} · Costo ${formatCop(cost)}",
+                text = "Cliente ${formatCop(price)} · Entregar empresa ${formatCop(cost)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -386,7 +443,7 @@ private fun MarginTableRow(title: String, price: Long, cost: Long) {
             shape = RoundedCornerShape(50),
         ) {
             Text(
-                text = "+${formatCop(gain)}",
+                text = "Ganas ${formatCop(gain)}",
                 style = MaterialTheme.typography.labelMedium,
                 color = if (gain >= 0L) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onErrorContainer,
                 fontWeight = FontWeight.Bold,
@@ -399,11 +456,13 @@ private fun MarginTableRow(title: String, price: Long, cost: Long) {
 @Composable
 private fun EquationBreakdownBar(
     productCost: Long,
+    motoRentalCost: Long,
     operatingExpenses: Long,
     netProfit: Long,
 ) {
-    val total = (productCost + operatingExpenses + netProfit).coerceAtLeast(1L)
+    val total = (productCost + motoRentalCost + operatingExpenses + netProfit).coerceAtLeast(1L)
     val costColor = Color.White.copy(alpha = 0.42f)
+    val motoColor = Color(0xFFFDE047)
     val expColor = Color(0xFFFCA5A5)
     val profitColor = Color.White
 
@@ -416,6 +475,7 @@ private fun EquationBreakdownBar(
             val radius = CornerRadius(size.height / 2f, size.height / 2f)
             drawRoundRect(color = Color.Black.copy(alpha = 0.18f), size = size, cornerRadius = radius)
             val costW = size.width * (productCost.toFloat() / total.toFloat())
+            val motoW = size.width * (motoRentalCost.toFloat() / total.toFloat())
             val expW = size.width * (operatingExpenses.toFloat() / total.toFloat())
             val profW = size.width * (netProfit.toFloat() / total.toFloat())
 
@@ -428,13 +488,20 @@ private fun EquationBreakdownBar(
                 drawRect(color = costColor, topLeft = Offset(x, 0f), size = Size(costW, size.height))
                 x += costW
             }
+            if (motoW > 0f) {
+                drawRect(color = motoColor, topLeft = Offset(x, 0f), size = Size(motoW, size.height))
+                x += motoW
+            }
             if (expW > 0f) {
                 drawRect(color = expColor, topLeft = Offset(x, 0f), size = Size(expW, size.height))
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BarLegend(profitColor, "Ganancia")
-            BarLegend(costColor, "Mercancía")
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            BarLegend(profitColor, "Tu ganancia")
+            BarLegend(costColor, "Empresa")
+            if (motoRentalCost > 0L) {
+                BarLegend(motoColor, "Moto")
+            }
             BarLegend(expColor, "Gastos")
         }
     }
@@ -474,6 +541,7 @@ private fun BalanceLine(label: String, value: String, valueColor: Color, bold: B
 private fun QuickProfitSimulatorCard(
     companyPricing: CompanyPricing,
     accessoryPricing: DriverAccessoryPricing,
+    motoRentalCost: Long,
 ) {
     var simQty by remember {
         mutableStateOf(
@@ -485,7 +553,7 @@ private fun QuickProfitSimulatorCard(
     val extraExpense = extraExpenseText.filter { it.isDigit() }.toLongOrNull() ?: 0L
     val simSales = companyPricing.calculateTotal(simQty, accessoryPricing)
     val simCost = companyPricing.calculateCost(simQty, accessoryPricing)
-    val simProfit = simSales - simCost - extraExpense
+    val simProfit = simSales - simCost - motoRentalCost - extraExpense
 
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -543,18 +611,25 @@ private fun QuickProfitSimulatorCard(
                 ) {
                     Column {
                         Text(
-                            text = "Ventas: ${formatCop(simSales)}",
+                            text = "Cobras: ${formatCop(simSales)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = "Costo: ${formatCop(simCost)}",
+                            text = "Entregar a empresa: ${formatCop(simCost)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (motoRentalCost > 0L) {
+                            Text(
+                                text = "Alquiler moto (fijo): ${formatCop(motoRentalCost)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Ganancia estimada", style = MaterialTheme.typography.labelSmall)
+                        Text("Tu ganancia estimada", style = MaterialTheme.typography.labelSmall)
                         Text(
                             text = formatCop(simProfit),
                             style = MaterialTheme.typography.headlineSmall,
@@ -752,7 +827,7 @@ fun PricePairFields(
         ) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                text = "Ganancia: ${formatCop(margin)}",
+                text = "Ganancia dom.: ${formatCop(margin)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (margin >= 0L) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                 fontWeight = FontWeight.Bold,
@@ -762,7 +837,7 @@ fun PricePairFields(
             OutlinedTextField(
                 value = cost,
                 onValueChange = { onCostChange(it.filter(Char::isDigit).take(7)) },
-                label = { Text("Costo dom. COP") },
+                label = { Text("Entrega empresa COP") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 singleLine = true,
                 modifier = Modifier.weight(1f),

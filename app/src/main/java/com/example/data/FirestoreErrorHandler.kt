@@ -46,7 +46,12 @@ fun handleFirestoreError(exception: Throwable, operationType: OperationType, pat
     }
 
     val jsonString = errorInfoJson.toString()
-    Log.e("FirestoreError", "Firestore Error: $jsonString")
+    if (com.example.BuildConfig.DEBUG) {
+        Log.e("FirestoreError", "Firestore Error: $jsonString")
+    } else {
+        val code = (rootError as? FirebaseFirestoreException)?.code?.name ?: "ERROR"
+        Log.e("FirestoreError", "op=${operationType.value} code=$code")
+    }
     return jsonString
 }
 

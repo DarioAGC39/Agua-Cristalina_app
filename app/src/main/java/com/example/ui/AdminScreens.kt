@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.AuthorizedDriver
 import com.example.data.CompanyPricing
@@ -89,6 +91,7 @@ fun AdminDriversScreen(
         vehicle: String,
         username: String,
         initialPassword: String,
+        motoRentalCost: Long,
         active: Boolean,
         exists: Boolean,
         onDone: () -> Unit,
@@ -286,8 +289,8 @@ fun AdminDriversScreen(
                 showCreateSheet = false
                 editingDriver = null
             },
-            onSave = { email, name, phone, vehicle, username, initialPassword, active ->
-                onSaveDriver(email, name, phone, vehicle, username, initialPassword, active, current != null) {
+            onSave = { email, name, phone, vehicle, username, initialPassword, motoRentalCost, active ->
+                onSaveDriver(email, name, phone, vehicle, username, initialPassword, motoRentalCost, active, current != null) {
                     showCreateSheet = false
                     editingDriver = null
                 }
@@ -431,6 +434,20 @@ private fun AuthorizedDriverCard(
                         )
                     }
                 }
+                if (driver.motoRentalCost > 0L) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                    ) {
+                        Text(
+                            text = "Moto: ${formatCop(driver.motoRentalCost)}/día",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -515,6 +532,7 @@ private fun AddEditDriverSheet(
         vehicle: String,
         username: String,
         initialPassword: String,
+        motoRentalCost: Long,
         active: Boolean,
     ) -> Unit,
 ) {
@@ -525,6 +543,11 @@ private fun AddEditDriverSheet(
     var initialPassword by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf(existing?.phone.orEmpty()) }
     var vehicle by remember { mutableStateOf(existing?.vehicle.orEmpty()) }
+    var motoRentalText by remember {
+        mutableStateOf(
+            if (existing != null && existing.motoRentalCost > 0L) existing.motoRentalCost.toString() else ""
+        )
+    }
     var active by remember { mutableStateOf(existing?.active ?: true) }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -612,6 +635,18 @@ private fun AddEditDriverSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            OutlinedTextField(
+                value = motoRentalText,
+                onValueChange = { motoRentalText = it.filter(Char::isDigit).take(7) },
+                label = { Text("Alquiler diario de moto (COP)") },
+                placeholder = { Text("Ej: 15000 (0 si usa moto propia)") },
+                supportingText = {
+                    Text("Queda fijo en las cuentas del domiciliario. Solo el administrador puede cambiarlo.")
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("driver_moto_rental_input"),
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -633,6 +668,7 @@ private fun AddEditDriverSheet(
                     val cleanName = name.trim()
                     val cleanUser = username.trim().lowercase()
                     val cleanPass = initialPassword.trim()
+                    val parsedRental = motoRentalText.toLongOrNull() ?: 0L
                     when {
                         cleanName.isBlank() -> error = "Ingresa el nombre del domiciliario."
                         !cleanEmail.contains("@") || cleanEmail.length < 5 ->
@@ -642,7 +678,9 @@ private fun AddEditDriverSheet(
                             error = "Asigna una contraseña temporal de al menos 6 caracteres."
                         existing != null && cleanPass.isNotEmpty() && cleanPass.length < 6 ->
                             error = "La nueva contraseña debe tener al menos 6 caracteres."
-                        else -> onSave(cleanEmail, cleanName, phone.trim(), vehicle.trim(), cleanUser, cleanPass, active)
+                        parsedRental !in 0L..5_000_000L ->
+                            error = "El alquiler debe estar entre $0 y $5.000.000."
+                        else -> onSave(cleanEmail, cleanName, phone.trim(), vehicle.trim(), cleanUser, cleanPass, parsedRental, active)
                     }
                 },
                 enabled = !isBusy,

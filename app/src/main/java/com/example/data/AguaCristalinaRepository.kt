@@ -326,6 +326,7 @@ class AguaCristalinaRepository(
         passwordHash: String?,
         passwordSalt: String?,
         mustChangePassword: Boolean?,
+        motoRentalCost: Long,
         active: Boolean,
         exists: Boolean,
     ): Result<Unit> {
@@ -341,6 +342,7 @@ class AguaCristalinaRepository(
             val safePhone = phone.trim().take(24)
             val safeVehicle = vehicle.trim().take(60)
             val safeUsername = username.trim().lowercase().take(32)
+            val safeMotoRental = motoRentalCost.coerceIn(0L, 5_000_000L)
             val docRef = db.collection("authorized_drivers").document(normalizedEmail)
             if (exists) {
                 val payload = buildMap<String, Any> {
@@ -353,6 +355,7 @@ class AguaCristalinaRepository(
                         put("passwordSalt", passwordSalt)
                         put("mustChangePassword", mustChangePassword ?: true)
                     }
+                    put("motoRentalCost", safeMotoRental)
                     put("active", active)
                     put("updatedAt", FieldValue.serverTimestamp())
                 }
@@ -372,6 +375,7 @@ class AguaCristalinaRepository(
                         put("mustChangePassword", false)
                     }
                     put("profileCompleted", safePhone.length >= 7)
+                    put("motoRentalCost", safeMotoRental)
                     put("active", active)
                     put("createdBy", uid)
                     put("createdAt", FieldValue.serverTimestamp())

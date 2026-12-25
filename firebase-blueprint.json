@@ -30,6 +30,7 @@
         "passwordSalt": { "type": "string", "description": "Sal aleatoria hexadecimal para el hash de contraseña." },
         "mustChangePassword": { "type": "boolean", "description": "Obliga a cambiar la contraseña temporal en el primer ingreso." },
         "profileCompleted": { "type": "boolean", "description": "Indica si el domiciliario ya completó nombre completo y celular/WhatsApp." },
+        "motoRentalCost": { "type": "integer", "description": "Costo fijo diario de alquiler de moto asignado por el administrador (0 si usa moto propia)." },
         "active": { "type": "boolean" },
         "createdBy": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },

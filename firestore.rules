@@ -84,6 +84,7 @@ service cloud.firestore {
         (!('passwordSalt' in data) || (data.passwordSalt is string && data.passwordSalt.size() <= 64)) &&
         (!('mustChangePassword' in data) || data.mustChangePassword is bool) &&
         (!('profileCompleted' in data) || data.profileCompleted is bool) &&
+        (!('motoRentalCost' in data) || isValidPrice(data.motoRentalCost)) &&
         data.active is bool &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         isValidTimestamp(data.createdAt) &&
@@ -156,6 +157,30 @@ service cloud.firestore {
         (!('deliveredAt' in data) || isValidTimestamp(data.deliveredAt));
     }
 
+    function isValidClientOrderPricing(data) {
+      let pricingPath = /databases/$(database)/documents/config/pricing;
+      return !exists(pricingPath) || (
+        (
+          data.botellonNuevoQty == 0 && data.valvulaQty == 0 && data.baseQty == 0 &&
+          data.totalAmount == (
+            data.botellonQty * get(pricingPath).data.botellonPrice +
+            data.paca24Qty * get(pricingPath).data.paca24Price +
+            data.bolsa6lQty * get(pricingPath).data.bolsa6lPrice +
+            data.hielo3kgQty * get(pricingPath).data.hielo3kgPrice
+          )
+        ) ||
+        (
+          (data.botellonNuevoQty > 0 || data.valvulaQty > 0 || data.baseQty > 0) &&
+          data.totalAmount >= (
+            data.botellonQty * get(pricingPath).data.botellonPrice +
+            data.paca24Qty * get(pricingPath).data.paca24Price +
+            data.bolsa6lQty * get(pricingPath).data.bolsa6lPrice +
+            data.hielo3kgQty * get(pricingPath).data.hielo3kgPrice
+          )
+        )
+      );
+    }
+
     // Company-wide admins registry (read-only from client except existing admins)
     match /admins/{adminUid} {
       allow get: if isSignedIn() && (request.auth.uid == adminUid || isAdmin());
@@ -181,7 +206,7 @@ service cloud.firestore {
         incoming().keys().hasOnly([
           'email', 'displayName', 'phone', 'vehicle',
           'username', 'passwordHash', 'passwordSalt', 'mustChangePassword', 'profileCompleted',
-          'active', 'createdBy', 'createdAt', 'updatedAt'
+          'motoRentalCost', 'active', 'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidAuthorizedDriver(incoming());
 
@@ -196,7 +221,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'phone', 'vehicle', 'username',
               'passwordHash', 'passwordSalt', 'mustChangePassword', 'profileCompleted',
-              'active', 'updatedAt'
+              'motoRentalCost', 'active', 'updatedAt'
             ])
           ) ||
           (
@@ -391,7 +416,7 @@ service cloud.firestore {
         ]) &&
         isValidOrder(incoming()) &&
         (
-          // Client creates a pending cash-on-delivery order
+          // Client creates a pending cash-on-delivery order with server-verified official pricing
           (
             incoming().customerId == request.auth.uid &&
             incoming().manualOrder == false &&
@@ -399,7 +424,8 @@ service cloud.firestore {
             !('driverId' in incoming()) &&
             !('driverName' in incoming()) &&
             !('driverPhone' in incoming()) &&
-            !('deliveredAt' in incoming())
+            !('deliveredAt' in incoming()) &&
+            isValidClientOrderPricing(incoming())
           ) ||
           // ONLY authorized driver or admin can log manual direct sales
           (

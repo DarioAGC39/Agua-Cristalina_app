@@ -187,6 +187,7 @@ data class AuthorizedDriver(
     val passwordSalt: String = "",
     val mustChangePassword: Boolean = false,
     val profileCompleted: Boolean = true,
+    val motoRentalCost: Long = 0L,
     val active: Boolean = true,
     val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -388,9 +389,12 @@ data class DailySummary(
     val baseUnits: Int,
     val grossSales: Long,
     val productCost: Long,
+    val motoRentalCost: Long = 0L,
     val operatingExpenses: Long,
 ) {
-    val netProfit: Long get() = grossSales - productCost - operatingExpenses
+    val totalToCompany: Long get() = productCost + motoRentalCost
+    val gainAfterCompany: Long get() = grossSales - productCost - motoRentalCost
+    val netProfit: Long get() = grossSales - productCost - motoRentalCost - operatingExpenses
     val marginPercent: Int get() = if (grossSales > 0L) ((netProfit * 100.0) / grossSales).toInt() else 0
 }
 

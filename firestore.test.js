@@ -294,10 +294,19 @@ test("Driver can update own passwordHash and profile, but cannot alter active/us
       passwordSalt: "b".repeat(32),
       mustChangePassword: true,
       profileCompleted: false,
+      motoRentalCost: 15000,
       active: true,
       createdBy: ADMIN_UID,
       createdAt: ts,
       updatedAt: ts,
+    })
+  );
+
+  // Admin can update motoRentalCost
+  await assertSucceeds(
+    adminDb.collection("authorized_drivers").doc(DRIVER_EMAIL).update({
+      motoRentalCost: 18000,
+      updatedAt: new Date(Date.now() - 2500),
     })
   );
 
@@ -321,7 +330,7 @@ test("Driver can update own passwordHash and profile, but cannot alter active/us
     })
   );
 
-  // Driver CANNOT change username or active flag
+  // Driver CANNOT change username, active flag, or fixed motoRentalCost
   await assertFails(
     driverDb.collection("authorized_drivers").doc(DRIVER_EMAIL).update({
       username: "admin.fake",
@@ -331,6 +340,12 @@ test("Driver can update own passwordHash and profile, but cannot alter active/us
   await assertFails(
     driverDb.collection("authorized_drivers").doc(DRIVER_EMAIL).update({
       active: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    driverDb.collection("authorized_drivers").doc(DRIVER_EMAIL).update({
+      motoRentalCost: 0,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
@@ -348,4 +363,35 @@ test("Driver can update own passwordHash and profile, but cannot alter active/us
     })
   );
 });
+
+test("Server verifies client order totalAmount against official config/pricing", async () => {
+  const adminDb = ctx(ADMIN_UID, ADMIN_EMAIL, true);
+  const clientDb = ctx(CLIENT_UID, CLIENT_EMAIL, true);
+
+  await assertSucceeds(adminDb.collection("config").doc("pricing").set(validCompanyPricing()));
+
+  // Official sum for validOrder(): 2*6000 + 1*6000 + 1*2000 + 1*5000 = 25000
+  // Tampered lower price MUST be rejected
+  await assertFails(
+    clientDb.collection("orders").doc("ord_tampered").set(validOrder({ totalAmount: 1000 }))
+  );
+
+  // Exact official total succeeds
+  await assertSucceeds(
+    clientDb.collection("orders").doc("ord_exact").set(validOrder({ totalAmount: 25000 }))
+  );
+
+  // Order with variable accessory must at least cover fixed products subtotal (25000)
+  await assertFails(
+    clientDb.collection("orders").doc("ord_acc_low").set(
+      validOrder({ botellonNuevoQty: 1, totalItems: 6, totalAmount: 10000 })
+    )
+  );
+  await assertSucceeds(
+    clientDb.collection("orders").doc("ord_acc_ok").set(
+      validOrder({ botellonNuevoQty: 1, totalItems: 6, totalAmount: 53000 })
+    )
+  );
+});
+
 

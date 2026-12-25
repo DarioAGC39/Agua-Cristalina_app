@@ -148,7 +148,7 @@ class AguaViewModel(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    val dailySummary: StateFlow<DailySummary> = combine(
+    private val summaryBaseFlow = combine(
         selectedDayKey,
         driverOrdersState,
         expensesState,
@@ -202,8 +202,17 @@ class AguaViewModel(
             baseUnits = base,
             grossSales = gross,
             productCost = productCost,
+            motoRentalCost = 0L,
             operatingExpenses = expenses.sumOf { it.amount },
         )
+    }
+
+    val dailySummary: StateFlow<DailySummary> = combine(
+        summaryBaseFlow,
+        authorizedDriverState,
+    ) { baseSummary, driverUi ->
+        val fixedMotoRental = (driverUi as? UiState.Success)?.data?.motoRentalCost ?: 0L
+        baseSummary.copy(motoRentalCost = fixedMotoRental)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
@@ -220,6 +229,7 @@ class AguaViewModel(
             baseUnits = 0,
             grossSales = 0L,
             productCost = 0L,
+            motoRentalCost = 0L,
             operatingExpenses = 0L,
         ),
     )
@@ -316,6 +326,7 @@ class AguaViewModel(
         vehicle: String,
         username: String,
         initialPassword: String,
+        motoRentalCost: Long,
         active: Boolean,
         exists: Boolean,
         onDone: () -> Unit = {},
@@ -339,13 +350,22 @@ class AguaViewModel(
                 passwordHash = hash,
                 passwordSalt = salt,
                 mustChangePassword = if (hash != null) true else null,
+                motoRentalCost = motoRentalCost,
                 active = active,
                 exists = exists,
             )
         }
     }
 
+    private var failedLoginAttempts = 0
+    private var loginLockedUntilElapsedMs = 0L
+
     fun unlockDriverWithCredentials(username: String, password: String): String? {
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        if (nowElapsed < loginLockedUntilElapsedMs) {
+            val remainingSec = ((loginLockedUntilElapsedMs - nowElapsed) / 1000L).coerceAtLeast(1L)
+            return "Demasiados intentos fallidos. Espera ${remainingSec}s antes de intentar de nuevo."
+        }
         val driver = (authorizedDriverState.value as? UiState.Success)?.data
             ?: return "Tu cuenta no está registrada como domiciliario autorizado."
         if (!driver.active) {
@@ -356,12 +376,19 @@ class AguaViewModel(
         if (cleanUser.isBlank() || password.isBlank()) {
             return "Ingresa tu usuario y contraseña."
         }
-        if (expectedUser.isNotBlank() && cleanUser != expectedUser) {
-            return "Usuario incorrecto para esta cuenta."
+        val userMatches = expectedUser.isBlank() || cleanUser == expectedUser
+        val passMatches = PasswordUtils.verifyPassword(password, driver.passwordSalt, driver.passwordHash)
+        if (!userMatches || !passMatches) {
+            failedLoginAttempts++
+            if (failedLoginAttempts >= 5) {
+                loginLockedUntilElapsedMs = nowElapsed + 60_000L
+                failedLoginAttempts = 0
+                return "Demasiados intentos fallidos. Acceso bloqueado temporalmente por 60 segundos."
+            }
+            return "Usuario o contraseña incorrectos. Te quedan ${5 - failedLoginAttempts} intento(s)."
         }
-        if (!PasswordUtils.verifyPassword(password, driver.passwordSalt, driver.passwordHash)) {
-            return "Contraseña incorrecta. Verifica con el administrador."
-        }
+        failedLoginAttempts = 0
+        loginLockedUntilElapsedMs = 0L
         _driverSessionUnlocked.value = true
         return null
     }

@@ -429,10 +429,10 @@ fun DriverCredentialLoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BundledImage(
-                resId = R.drawable.ic_agua_confianza_1798163661653,
+                resId = R.drawable.ic_agua_badge_circle,
                 contentDescription = "Logo Agua Cristalina",
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(80.dp)
                     .clip(CircleShape),
             )
             Spacer(Modifier.height(14.dp))
@@ -857,10 +857,10 @@ fun ClientOnboardingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BundledImage(
-                resId = R.drawable.ic_agua_confianza_1798163661653,
+                resId = R.drawable.ic_agua_badge_circle,
                 contentDescription = "Logo Agua Cristalina",
                 modifier = Modifier
-                    .size(68.dp)
+                    .size(76.dp)
                     .clip(CircleShape),
             )
             Spacer(Modifier.height(14.dp))
