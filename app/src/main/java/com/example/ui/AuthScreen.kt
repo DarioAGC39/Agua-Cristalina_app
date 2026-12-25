@@ -72,6 +72,7 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
+import com.example.ui.theme.BrandBannerIce
 
 private enum class AuthEntryTab(val label: String) {
     CLIENT("Cliente"),
@@ -131,60 +132,75 @@ fun AuthScreen(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 10f)
-                        .clip(RoundedCornerShape(28.dp)),
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = BrandBannerIce,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    BundledImage(
-                        resId = R.drawable.img_hero_agua_1798156606383,
-                        contentDescription = "Agua Cristalina purificada",
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        Color.Black.copy(alpha = 0.58f),
-                                    )
-                                )
-                            )
-                    )
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(20.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        BundledImage(
+                            resId = R.drawable.logo_agua_cristalina_banner,
+                            contentDescription = "Agua Cristalina - ¡Su Agua de Confianza!",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(74.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 7.8f),
+                        ) {
                             BundledImage(
-                                resId = R.drawable.ic_agua_emblem_1798162080666,
-                                contentDescription = "Logo Agua Cristalina",
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape),
+                                resId = R.drawable.img_hero_agua_1798156606383,
+                                contentDescription = "Botellones y agua purificada lista para entrega",
+                                modifier = Modifier.fillMaxSize(),
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "Agua Cristalina",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = Color.White,
-                                )
-                                Text(
-                                    text = "Pureza y frescura en cada gota",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color.White.copy(alpha = 0.92f),
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                Color.Transparent,
+                                                Color.Black.copy(alpha = 0.36f),
+                                            )
+                                        )
+                                    )
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.Black.copy(alpha = 0.48f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .padding(14.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeliveryDining,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "Domicilios rápidos · Pago en efectivo",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(16.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -413,7 +429,7 @@ fun DriverCredentialLoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BundledImage(
-                resId = R.drawable.ic_agua_emblem_1798162080666,
+                resId = R.drawable.ic_agua_confianza_1798163661653,
                 contentDescription = "Logo Agua Cristalina",
                 modifier = Modifier
                     .size(72.dp)
@@ -841,7 +857,7 @@ fun ClientOnboardingScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BundledImage(
-                resId = R.drawable.ic_agua_emblem_1798162080666,
+                resId = R.drawable.ic_agua_confianza_1798163661653,
                 contentDescription = "Logo Agua Cristalina",
                 modifier = Modifier
                     .size(68.dp)

@@ -41,6 +41,7 @@ val CoralOnErrorContainer = Color(0xFF7F1D1D)
 val AmberWarning = Color(0xFFD97706)
 val AmberWarningContainer = Color(0xFFFEF3C7)
 val AmberOnWarningContainer = Color(0xFF78350F)
+val BrandBannerIce = Color(0xFFDFF1FB)
 
 // Dark Theme — Deep Midnight Ocean
 val DarkPrimary = Color(0xFF38BDF8)

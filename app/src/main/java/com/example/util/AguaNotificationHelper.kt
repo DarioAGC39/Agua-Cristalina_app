@@ -33,7 +33,7 @@ object AguaNotificationHelper {
         "¡Hoy es un bonito día!" to "Hoy es un bonito día para hacer un pedido a Agua Cristalina. ¡Te deseamos mucha frescura!",
         "¡Hora de hidratarte!" to "Un vaso de agua pura cambia tu día. Pide tu botellón antes de quedarte sin agua.",
         "¿Ya revisaste tu botellón?" to "Si está bajito, nosotros te lo llevamos fresquito y sellado hasta tu puerta.",
-        "¡Pureza y frescura en cada gota!" to "Que tengas un día maravilloso. Cuando necesites agua o hielo, aquí estamos para ti.",
+        "¡Su Agua de Confianza!" to "Que tengas un día maravilloso. Cuando necesites agua o hielo, aquí estamos para ti.",
         "¡Tu cuerpo te lo agradece!" to "Beber agua te llena de energía. ¿Pedimos una recarga de 20 L o una paca x24?",
         "¡Buenos deseos de Agua Cristalina!" to "Te deseamos salud, alegría y abundancia hoy. Recuerda mantenerte bien hidratado.",
         "¡Que no falte el agua en casa!" to "Un toque en la app y tu domiciliario de confianza sale en camino con tu pedido.",
@@ -45,7 +45,7 @@ object AguaNotificationHelper {
         "¡Falta poquito para hidratarte!" to "Pide en segundos y paga cómodamente en efectivo al recibir en tu puerta.",
         "¡Que tengas una semana bendecida!" to "Nada mejor que empezar con agua cristalina y fresquita en casa o en el trabajo.",
         "¡Pausa para un sorbito de agua!" to "Tu salud es lo primero. Haz tu pedido cuando quieras, siempre te atendemos con gusto.",
-        "¡Te extrañamos por aquí!" to "Hoy es un excelente día para consentir a tu familia con agua pura Agua Cristalina.",
+        "¡Te extrañamos por aquí!" to "Hoy es un excelente día para consentir a tu familia con Agua Cristalina.",
         "¡Ánimo y buena vibra!" to "Cada gota cuenta. Que disfrutes de un día lleno de bienestar y frescura.",
         "¡Listos para llevar tu pedido!" to "Nuestros domiciliarios están activos y felices de llevarte agua hasta tu hogar.",
     )
@@ -54,7 +54,7 @@ object AguaNotificationHelper {
         "¡Te deseamos un hermoso día lleno de salud y frescura!",
         "Que hoy te acompañe la mejor energía. ¡Gracias por elegir Agua Cristalina!",
         "Un abrazo de parte de todo el equipo. ¡Que nada falte en tu hogar hoy!",
-        "¡Pureza y frescura en cada gota! Que disfrutes una jornada maravillosa.",
+        "¡Su Agua de Confianza! Que disfrutes una jornada maravillosa.",
         "Hidratarte es cuidarte. ¡Te deseamos éxitos y bienestar en todo lo que hagas!",
     )
 

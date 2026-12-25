@@ -23,23 +23,30 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PriceChange
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TwoWheeler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -93,9 +100,28 @@ fun AdminDriversScreen(
     var editingDriver by remember { mutableStateOf<AuthorizedDriver?>(null) }
     var showCreateSheet by remember { mutableStateOf(false) }
     var driverToDelete by remember { mutableStateOf<AuthorizedDriver?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var statusFilter by remember { mutableStateOf(DriverAccountFilter.ALL) }
 
     val list = (driversState as? UiState.Success)?.data.orEmpty()
     val activeCount = list.count { it.active }
+    val inactiveCount = list.count { !it.active }
+    val filteredList = remember(list, searchQuery, statusFilter) {
+        val q = searchQuery.trim().lowercase()
+        list.filter { driver ->
+            val matchesStatus = when (statusFilter) {
+                DriverAccountFilter.ALL -> true
+                DriverAccountFilter.ACTIVE -> driver.active
+                DriverAccountFilter.INACTIVE -> !driver.active
+            }
+            val matchesSearch = q.isBlank() ||
+                driver.displayName.lowercase().contains(q) ||
+                driver.username.lowercase().contains(q) ||
+                driver.email.lowercase().contains(q) ||
+                driver.phone.lowercase().contains(q)
+            matchesStatus && matchesSearch
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -140,12 +166,12 @@ fun AdminDriversScreen(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Equipo autorizado",
+                                text = "Cuentas de domiciliarios",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = Color.White,
                             )
                             Text(
-                                text = "$activeCount activo${if (activeCount == 1) "" else "s"} de ${list.size} domiciliario${if (list.size == 1) "" else "s"}",
+                                text = "$activeCount activo${if (activeCount == 1) "" else "s"} · $inactiveCount desactivado${if (inactiveCount == 1) "" else "s"} · ${list.size} total",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.9f),
                             )
@@ -154,11 +180,39 @@ fun AdminDriversScreen(
                 }
             }
             item {
-                Text(
-                    text = "Solo los correos registrados y activos aquí pueden entrar en modo Domiciliario.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Buscar por nombre, usuario o correo...") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotBlank()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Limpiar búsqueda")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().testTag("admin_driver_search_input"),
                 )
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DriverAccountFilter.entries.forEach { filter ->
+                        val count = when (filter) {
+                            DriverAccountFilter.ALL -> list.size
+                            DriverAccountFilter.ACTIVE -> activeCount
+                            DriverAccountFilter.INACTIVE -> inactiveCount
+                        }
+                        FilterChip(
+                            selected = statusFilter == filter,
+                            onClick = { statusFilter = filter },
+                            label = { Text("${filter.label} ($count)") },
+                            modifier = Modifier.testTag("admin_driver_filter_${filter.name.lowercase()}"),
+                        )
+                    }
+                }
             }
 
             when (driversState) {
@@ -180,13 +234,26 @@ fun AdminDriversScreen(
                             EmptyStateCard(
                                 icon = Icons.Outlined.TwoWheeler,
                                 title = "Aún no hay domiciliarios",
-                                subtitle = "Autoriza el correo Google de tu primer domiciliario para que pueda tomar pedidos y registrar ventas.",
-                                actionLabel = "Autorizar domiciliario",
+                                subtitle = "Crea la cuenta del primer domiciliario para poder administrarla aquí.",
+                                actionLabel = "Crear domiciliario",
                                 onAction = { showCreateSheet = true },
                             )
                         }
+                    } else if (filteredList.isEmpty()) {
+                        item {
+                            EmptyStateCard(
+                                icon = Icons.Outlined.Search,
+                                title = "Sin resultados",
+                                subtitle = "No hay domiciliarios que coincidan con el filtro actual.",
+                                actionLabel = "Mostrar todos",
+                                onAction = {
+                                    searchQuery = ""
+                                    statusFilter = DriverAccountFilter.ALL
+                                },
+                            )
+                        }
                     } else {
-                        items(list, key = { it.email }) { driver ->
+                        items(filteredList, key = { it.email }) { driver ->
                             AuthorizedDriverCard(
                                 driver = driver,
                                 onToggleActive = { onToggleActive(driver, it) },
@@ -254,6 +321,12 @@ fun AdminDriversScreen(
     }
 }
 
+private enum class DriverAccountFilter(val label: String) {
+    ALL("Todos"),
+    ACTIVE("Activos"),
+    INACTIVE("Desactivados"),
+}
+
 @Composable
 private fun AuthorizedDriverCard(
     driver: AuthorizedDriver,
@@ -270,26 +343,33 @@ private fun AuthorizedDriverCard(
         ),
         modifier = Modifier.fillMaxWidth().testTag("driver_admin_card_${driver.email}"),
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = driver.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
+                    if (driver.username.isNotBlank()) {
+                        Text(
+                            text = "Usuario: @${driver.username}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.secondary,
+                        )
+                    }
                     Text(
                         text = driver.email,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary,
                     )
                     val meta = listOfNotNull(
-                        driver.username.takeIf { it.isNotBlank() }?.let { "@$it" },
-                        driver.phone.takeIf { it.isNotBlank() },
+                        driver.phone.takeIf { it.isNotBlank() }?.let { "Tel: $it" },
                         driver.vehicle.takeIf { it.isNotBlank() },
                     ).joinToString(" · ")
                     if (meta.isNotBlank()) {
@@ -303,74 +383,119 @@ private fun AuthorizedDriverCard(
                 Switch(
                     checked = driver.active,
                     onCheckedChange = onToggleActive,
+                    modifier = Modifier.testTag("driver_switch_${driver.email}"),
                 )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (driver.active) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                ) {
+                    Text(
+                        text = if (driver.active) "Activo" else "Desactivado",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (driver.active) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                if (driver.mustChangePassword) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = "Clave temporal",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                } else if (driver.needsProfileCompletion) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = "Falta perfil",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (driver.active) {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.errorContainer
-                        },
-                    ) {
-                        Text(
-                            text = if (driver.active) "Activo" else "Suspendido",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (driver.active) {
-                                MaterialTheme.colorScheme.onTertiaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onErrorContainer
-                            },
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        )
-                    }
-                    if (driver.mustChangePassword) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                        ) {
-                            Text(
-                                text = "Clave temporal",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                    } else if (driver.needsProfileCompletion) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Text(
-                                text = "Falta perfil",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
+                OutlinedButton(
+                    onClick = onEdit,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("edit_driver_${driver.email}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Modificar", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                 }
-                Row {
-                    IconButton(onClick = onEdit) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = "Editar domiciliario",
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = "Eliminar domiciliario",
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    }
+                OutlinedButton(
+                    onClick = { onToggleActive(!driver.active) },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = if (driver.active) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.tertiary
+                        },
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("toggle_driver_${driver.email}"),
+                ) {
+                    Icon(
+                        imageVector = if (driver.active) Icons.Outlined.Block else Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (driver.active) "Desactivar" else "Activar",
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onDelete,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("delete_driver_${driver.email}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Eliminar", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

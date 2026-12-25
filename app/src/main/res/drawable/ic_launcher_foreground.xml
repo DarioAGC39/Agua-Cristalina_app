@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_agua_emblem_1798162080666"
+        android:drawable="@drawable/ic_agua_confianza_1798163661653"
         android:gravity="center" />
 </layer-list>

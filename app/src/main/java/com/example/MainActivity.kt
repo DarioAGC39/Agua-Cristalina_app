@@ -145,7 +145,7 @@ private enum class AdminTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    DRIVERS("Equipo", Icons.Filled.Group, Icons.Outlined.Group),
+    DRIVERS("Domiciliarios", Icons.Filled.Group, Icons.Outlined.Group),
     PRICING("Precios", Icons.Filled.PriceChange, Icons.Outlined.PriceChange),
     ORDERS("Pedidos", Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong),
 }
