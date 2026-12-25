@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AcUnit
@@ -28,11 +30,14 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.WaterDrop
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.data.OrderStatus
 import com.example.data.UserProfile
 import com.example.data.UserRole
@@ -70,6 +76,8 @@ import com.example.data.formatDayLabel
 import com.example.data.todayDayKey
 import com.example.ui.theme.AmberOnWarningContainer
 import com.example.ui.theme.AmberWarningContainer
+import com.example.util.AppUpdateInfo
+import com.example.util.formatApkSize
 
 @Composable
 fun BundledImage(
@@ -341,6 +349,9 @@ fun ProfileSettingsSheet(
     googleName: String,
     googleEmail: String,
     accountRole: UserRole,
+    isCheckingUpdates: Boolean,
+    updateStatusMessage: String?,
+    onCheckForUpdates: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (displayName: String, phone: String, address: String) -> Unit,
     onSignOut: () -> Unit,
@@ -363,6 +374,7 @@ fun ProfileSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -458,6 +470,41 @@ fun ProfileSettingsSheet(
             }
 
             OutlinedButton(
+                onClick = onCheckForUpdates,
+                enabled = !isCheckingUpdates,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("check_updates_button"),
+            ) {
+                if (isCheckingUpdates) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Buscando actualizaciones...")
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.SystemUpdate,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Buscar actualizaciones (v${BuildConfig.VERSION_NAME})")
+                }
+            }
+            if (updateStatusMessage != null) {
+                Text(
+                    text = updateStatusMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            OutlinedButton(
                 onClick = {
                     onDismiss()
                     onSignOut()
@@ -489,4 +536,107 @@ fun ProfileSettingsSheet(
             }
         }
     }
+}
+
+@Composable
+fun UpdateAvailableDialog(
+    updateInfo: AppUpdateInfo,
+    onUpdateNow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sizeText = formatApkSize(updateInfo.apkSizeBytes)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Outlined.SystemUpdate,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        title = {
+            Text(
+                text = "Nueva versión disponible",
+                style = MaterialTheme.typography.headlineSmall,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text(
+                                text = updateInfo.releaseTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Actual: v${updateInfo.currentVersion}  →  Nueva: ${updateInfo.latestVersion}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                        if (sizeText != null) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surface,
+                            ) {
+                                Text(
+                                    text = sizeText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                if (updateInfo.releaseNotes.isNotBlank()) {
+                    Text(
+                        text = "Novedades:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = updateInfo.releaseNotes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = "Por seguridad de Android y Google Play, al pulsar Actualizar se abrirá la descarga oficial del lanzamiento para que confirmes la instalación.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onUpdateNow,
+                modifier = Modifier.testTag("confirm_app_update_button"),
+            ) {
+                Text("Actualizar ahora")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("dismiss_app_update_button"),
+            ) {
+                Text("Más tarde")
+            }
+        },
+    )
 }

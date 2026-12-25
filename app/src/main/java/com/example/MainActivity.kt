@@ -90,13 +90,19 @@ import com.example.ui.DriverEarningsScreen
 import com.example.ui.DriverOrdersScreen
 import com.example.ui.DriverSalesScreen
 import com.example.ui.ProfileSettingsSheet
+import com.example.ui.UpdateAvailableDialog
 import com.example.ui.theme.AguaCristalinaTheme
+import com.example.util.AppUpdateInfo
+import com.example.util.UpdateCheckResult
+import com.example.util.checkGitHubForUpdate
+import com.example.util.openUpdateDownload
 import com.example.viewmodel.AguaViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestoreSettings
 import com.google.firebase.firestore.persistentCacheSettings
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -141,9 +147,51 @@ private enum class AdminTab(
 
 @Composable
 private fun AguaCristalinaRoot() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val auth = remember { Firebase.auth }
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
     val user = currentUser
+
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var isCheckingUpdates by remember { mutableStateOf(false) }
+    var updateStatusMessage by remember { mutableStateOf<String?>(null) }
+
+    // Silent automatic check once per app launch against GitHub Releases (100% free)
+    LaunchedEffect(Unit) {
+        when (val result = checkGitHubForUpdate()) {
+            is UpdateCheckResult.UpdateAvailable -> availableUpdate = result.info
+            else -> Unit
+        }
+    }
+
+    val manualCheck: () -> Unit = {
+        if (!isCheckingUpdates) {
+            isCheckingUpdates = true
+            updateStatusMessage = null
+            scope.launch {
+                try {
+                    when (val result = checkGitHubForUpdate()) {
+                        is UpdateCheckResult.UpdateAvailable -> {
+                            availableUpdate = result.info
+                            updateStatusMessage = "Nueva versión disponible: ${result.info.latestVersion}"
+                        }
+                        UpdateCheckResult.UpToDate -> {
+                            updateStatusMessage = "Tienes la versión más reciente."
+                        }
+                        UpdateCheckResult.NoReleasesYet -> {
+                            updateStatusMessage = "Aún no hay versiones publicadas en GitHub Releases."
+                        }
+                        is UpdateCheckResult.Failed -> {
+                            updateStatusMessage = result.message
+                        }
+                    }
+                } finally {
+                    isCheckingUpdates = false
+                }
+            }
+        }
+    }
 
     if (user == null) {
         AuthScreen(onAuthSuccess = {})
@@ -153,8 +201,22 @@ private fun AguaCristalinaRoot() {
                 currentUserId = user.uid,
                 googleDisplayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Usuario",
                 googleEmail = user.email.orEmpty(),
+                isCheckingUpdates = isCheckingUpdates,
+                updateStatusMessage = updateStatusMessage,
+                onCheckForUpdates = manualCheck,
             )
         }
+    }
+
+    availableUpdate?.let { info ->
+        UpdateAvailableDialog(
+            updateInfo = info,
+            onUpdateNow = {
+                availableUpdate = null
+                openUpdateDownload(context, info.targetUrl)
+            },
+            onDismiss = { availableUpdate = null },
+        )
     }
 }
 
@@ -164,6 +226,9 @@ private fun AuthenticatedApp(
     currentUserId: String,
     googleDisplayName: String,
     googleEmail: String,
+    isCheckingUpdates: Boolean,
+    updateStatusMessage: String?,
+    onCheckForUpdates: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -604,6 +669,9 @@ private fun AuthenticatedApp(
                         googleName = googleDisplayName,
                         googleEmail = googleEmail,
                         accountRole = accountRole,
+                        isCheckingUpdates = isCheckingUpdates,
+                        updateStatusMessage = updateStatusMessage,
+                        onCheckForUpdates = onCheckForUpdates,
                         onDismiss = { showProfileSheet = false },
                         onSave = { name, phone, address ->
                             viewModel.updateProfile(name, phone, address)
