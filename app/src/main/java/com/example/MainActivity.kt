@@ -20,21 +20,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.PriceChange
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material.icons.outlined.Analytics
+import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.PriceChange
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -75,15 +81,20 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.authStateFlow
 import com.example.auth.signOut
 import com.example.data.AguaCristalinaRepository
+import com.example.data.BusinessRepository
 import com.example.data.CompanyPricing
 import com.example.data.DriverAccessoryPricing
 import com.example.data.OrderStatus
 import com.example.data.UiState
 import com.example.data.UserRole
+import com.example.ui.AdminBossesScreen
+import com.example.ui.AdminContractsScreen
 import com.example.ui.AdminDriversScreen
+import com.example.ui.AdminOfficeSalesScreen
 import com.example.ui.AdminOrdersOverviewScreen
 import com.example.ui.AdminPricingScreen
 import com.example.ui.AuthScreen
+import com.example.ui.BossDashboardScreen
 import com.example.ui.ClientOnboardingScreen
 import com.example.ui.ClientOrderScreen
 import com.example.ui.ClientOrdersHistoryScreen
@@ -145,9 +156,20 @@ private enum class AdminTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    DRIVERS("Domiciliarios", Icons.Filled.Group, Icons.Outlined.Group),
+    OFFICE("Oficina", Icons.Filled.Storefront, Icons.Outlined.Storefront),
+    BOSSES("Jefes", Icons.Filled.WorkspacePremium, Icons.Outlined.WorkspacePremium),
     PRICING("Precios", Icons.Filled.PriceChange, Icons.Outlined.PriceChange),
     ORDERS("Pedidos", Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong),
+}
+
+private enum class BossTab(
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+) {
+    SUMMARY("Reportes", Icons.Filled.Analytics, Icons.Outlined.Analytics),
+    DRIVERS("Domiciliarios", Icons.Filled.Group, Icons.Outlined.Group),
+    CONTRACTS("Contratos", Icons.Filled.Business, Icons.Outlined.Business),
 }
 
 @Composable
@@ -261,6 +283,7 @@ private fun AuthenticatedApp(
                 }
                 AguaViewModel(
                     repository = AguaCristalinaRepository(db),
+                    businessRepository = BusinessRepository(db),
                     currentUserId = currentUserId,
                     googleDisplayName = googleDisplayName,
                     googleEmail = googleEmail,
@@ -272,6 +295,8 @@ private fun AuthenticatedApp(
     val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
     val authorizedDriverState by viewModel.authorizedDriverState.collectAsStateWithLifecycle()
     val isAuthorizedDriver by viewModel.isAuthorizedDriver.collectAsStateWithLifecycle()
+    val authorizedBossState by viewModel.authorizedBossState.collectAsStateWithLifecycle()
+    val isAuthorizedBoss by viewModel.isAuthorizedBoss.collectAsStateWithLifecycle()
     val driverSessionUnlocked by viewModel.driverSessionUnlocked.collectAsStateWithLifecycle()
     val adminWorkspaceMode by viewModel.adminWorkspaceMode.collectAsStateWithLifecycle()
     val companyPricingState by viewModel.companyPricingState.collectAsStateWithLifecycle()
@@ -286,10 +311,11 @@ private fun AuthenticatedApp(
     }
 
     val pState = profileState
-    val authDriverLoading = !viewModel.isAdminAccount && authorizedDriverState is UiState.Loading
+    val authRoleLoading = !viewModel.isAdminAccount &&
+        (authorizedDriverState is UiState.Loading || authorizedBossState is UiState.Loading)
 
     when {
-        pState is UiState.Loading || authDriverLoading -> Box(
+        pState is UiState.Loading || authRoleLoading -> Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
@@ -310,6 +336,7 @@ private fun AuthenticatedApp(
             val driverAuth = (authorizedDriverState as? UiState.Success)?.data
             val accountRole = when {
                 viewModel.isAdminAccount -> UserRole.ADMIN
+                isAuthorizedBoss -> UserRole.BOSS
                 isAuthorizedDriver -> UserRole.DRIVER
                 else -> UserRole.CLIENT
             }
@@ -382,18 +409,21 @@ private fun AuthenticatedApp(
 
                 var clientTab by rememberSaveable { mutableStateOf(ClientTab.ORDER) }
                 var driverTab by rememberSaveable { mutableStateOf(DriverTab.ORDERS) }
-                var adminTab by rememberSaveable { mutableStateOf(AdminTab.DRIVERS) }
+                var adminTab by rememberSaveable { mutableStateOf(AdminTab.OFFICE) }
+                var bossTab by rememberSaveable { mutableStateOf(BossTab.SUMMARY) }
                 var showProfileSheet by remember { mutableStateOf(false) }
 
                 BackHandler(
                     enabled = (activeWorkspace == UserRole.CLIENT && clientTab != ClientTab.ORDER) ||
                         (activeWorkspace == UserRole.DRIVER && driverTab != DriverTab.ORDERS) ||
-                        (activeWorkspace == UserRole.ADMIN && adminTab != AdminTab.DRIVERS),
+                        (activeWorkspace == UserRole.ADMIN && adminTab != AdminTab.OFFICE) ||
+                        (activeWorkspace == UserRole.BOSS && bossTab != BossTab.SUMMARY),
                 ) {
                     when (activeWorkspace) {
                         UserRole.CLIENT -> clientTab = ClientTab.ORDER
                         UserRole.DRIVER -> driverTab = DriverTab.ORDERS
-                        UserRole.ADMIN -> adminTab = AdminTab.DRIVERS
+                        UserRole.ADMIN -> adminTab = AdminTab.OFFICE
+                        UserRole.BOSS -> bossTab = BossTab.SUMMARY
                     }
                 }
 
@@ -411,10 +441,10 @@ private fun AuthenticatedApp(
                                 title = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
-                                            imageVector = if (activeWorkspace == UserRole.ADMIN) {
-                                                Icons.Filled.AdminPanelSettings
-                                            } else {
-                                                Icons.Filled.WaterDrop
+                                            imageVector = when (activeWorkspace) {
+                                                UserRole.ADMIN -> Icons.Filled.AdminPanelSettings
+                                                UserRole.BOSS -> Icons.Filled.WorkspacePremium
+                                                else -> Icons.Filled.WaterDrop
                                             },
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
@@ -432,7 +462,8 @@ private fun AuthenticatedApp(
                                         Surface(
                                             onClick = {
                                                 val next = when (adminWorkspaceMode) {
-                                                    UserRole.ADMIN -> UserRole.DRIVER
+                                                    UserRole.ADMIN -> UserRole.BOSS
+                                                    UserRole.BOSS -> UserRole.DRIVER
                                                     UserRole.DRIVER -> UserRole.CLIENT
                                                     UserRole.CLIENT -> UserRole.ADMIN
                                                 }
@@ -530,8 +561,23 @@ private fun AuthenticatedApp(
                                                         contentDescription = tab.label,
                                                     )
                                                 },
-                                                label = { Text(tab.label) },
+                                                label = { Text(tab.label, maxLines = 1) },
                                                 modifier = Modifier.testTag("nav_admin_${tab.name.lowercase()}"),
+                                            )
+                                        }
+                                        UserRole.BOSS -> BossTab.entries.forEach { tab ->
+                                            val selected = bossTab == tab
+                                            NavigationBarItem(
+                                                selected = selected,
+                                                onClick = { bossTab = tab },
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                        contentDescription = tab.label,
+                                                    )
+                                                },
+                                                label = { Text(tab.label, maxLines = 1) },
+                                                modifier = Modifier.testTag("nav_boss_${tab.name.lowercase()}"),
                                             )
                                         }
                                     }
@@ -593,6 +639,20 @@ private fun AuthenticatedApp(
                                                 label = { Text(tab.label) },
                                             )
                                         }
+                                        UserRole.BOSS -> BossTab.entries.forEach { tab ->
+                                            val selected = bossTab == tab
+                                            NavigationRailItem(
+                                                selected = selected,
+                                                onClick = { bossTab = tab },
+                                                icon = {
+                                                    Icon(
+                                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                        contentDescription = tab.label,
+                                                    )
+                                                },
+                                                label = { Text(tab.label) },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -640,11 +700,14 @@ private fun AuthenticatedApp(
                                         when (driverTab) {
                                             DriverTab.ORDERS -> {
                                                 val pendingOrdersState by viewModel.pendingOrdersState.collectAsStateWithLifecycle()
+                                                val contractsState by viewModel.contractCompaniesState.collectAsStateWithLifecycle()
+                                                val contractCompanies = (contractsState as? UiState.Success)?.data.orEmpty()
                                                 DriverOrdersScreen(
                                                     pendingOrdersState = pendingOrdersState,
                                                     driverOrdersState = driverOrdersState,
                                                     companyPricing = companyPricing,
                                                     accessoryPricing = accessoryPricing,
+                                                    contractCompanies = contractCompanies,
                                                     isBusy = isBusy,
                                                     onClaimOrder = viewModel::claimOrder,
                                                     onClaimOrders = viewModel::claimOrders,
@@ -652,6 +715,7 @@ private fun AuthenticatedApp(
                                                     onCancelOrder = viewModel::cancelOrder,
                                                     onDeleteCancelledManual = viewModel::deleteCancelledManualOrder,
                                                     onLogManualOrder = viewModel::logManualOrder,
+                                                    onLogContractDelivery = viewModel::logContractDelivery,
                                                     modifier = contentModifier,
                                                 )
                                             }
@@ -691,14 +755,28 @@ private fun AuthenticatedApp(
                                         }
                                     }
                                     UserRole.ADMIN -> when (adminTab) {
-                                        AdminTab.DRIVERS -> {
-                                            val driversState by viewModel.authorizedDriversState.collectAsStateWithLifecycle()
-                                            AdminDriversScreen(
-                                                driversState = driversState,
+                                        AdminTab.OFFICE -> {
+                                            val officeSalesState by viewModel.officeSalesState.collectAsStateWithLifecycle()
+                                            AdminOfficeSalesScreen(
+                                                dayKey = selectedDayKey,
+                                                pricing = companyPricing,
+                                                officeSalesState = officeSalesState,
                                                 isBusy = isBusy,
-                                                onSaveDriver = viewModel::saveAuthorizedDriver,
-                                                onToggleActive = viewModel::toggleDriverActive,
-                                                onDeleteDriver = viewModel::deleteAuthorizedDriver,
+                                                onPrevDay = { viewModel.shiftSelectedDay(-1) },
+                                                onNextDay = { viewModel.shiftSelectedDay(1) },
+                                                onSelectToday = viewModel::selectToday,
+                                                onCreateSale = viewModel::createOfficeSale,
+                                                onDeleteSale = viewModel::deleteOfficeSale,
+                                                modifier = contentModifier,
+                                            )
+                                        }
+                                        AdminTab.BOSSES -> {
+                                            val bossesState by viewModel.authorizedBossesState.collectAsStateWithLifecycle()
+                                            AdminBossesScreen(
+                                                bossesState = bossesState,
+                                                isBusy = isBusy,
+                                                onSaveBoss = viewModel::saveAuthorizedBoss,
+                                                onDeleteBoss = viewModel::deleteAuthorizedBoss,
                                                 modifier = contentModifier,
                                             )
                                         }
@@ -714,6 +792,44 @@ private fun AuthenticatedApp(
                                             val adminOrdersState by viewModel.adminOrdersState.collectAsStateWithLifecycle()
                                             AdminOrdersOverviewScreen(
                                                 ordersState = adminOrdersState,
+                                                modifier = contentModifier,
+                                            )
+                                        }
+                                    }
+                                    UserRole.BOSS -> when (bossTab) {
+                                        BossTab.SUMMARY -> {
+                                            val adminOrdersState by viewModel.adminOrdersState.collectAsStateWithLifecycle()
+                                            val officeSalesState by viewModel.officeSalesState.collectAsStateWithLifecycle()
+                                            val driversState by viewModel.authorizedDriversState.collectAsStateWithLifecycle()
+                                            BossDashboardScreen(
+                                                ordersState = adminOrdersState,
+                                                officeSalesState = officeSalesState,
+                                                driversState = driversState,
+                                                pricing = companyPricing,
+                                                onExportMessage = { msg ->
+                                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                                },
+                                                modifier = contentModifier,
+                                            )
+                                        }
+                                        BossTab.DRIVERS -> {
+                                            val driversState by viewModel.authorizedDriversState.collectAsStateWithLifecycle()
+                                            AdminDriversScreen(
+                                                driversState = driversState,
+                                                isBusy = isBusy,
+                                                onSaveDriver = viewModel::saveAuthorizedDriver,
+                                                onToggleActive = viewModel::toggleDriverActive,
+                                                onDeleteDriver = viewModel::deleteAuthorizedDriver,
+                                                modifier = contentModifier,
+                                            )
+                                        }
+                                        BossTab.CONTRACTS -> {
+                                            val contractsState by viewModel.contractCompaniesState.collectAsStateWithLifecycle()
+                                            AdminContractsScreen(
+                                                contractsState = contractsState,
+                                                isBusy = isBusy,
+                                                onSaveContract = viewModel::saveContractCompany,
+                                                onDeleteContract = viewModel::deleteContractCompany,
                                                 modifier = contentModifier,
                                             )
                                         }

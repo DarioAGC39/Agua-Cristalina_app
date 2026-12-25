@@ -5,12 +5,16 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ADMIN_EMAIL
 import com.example.data.AguaCristalinaRepository
+import com.example.data.AuthorizedBoss
 import com.example.data.AuthorizedDriver
+import com.example.data.BusinessRepository
 import com.example.data.CompanyPricing
+import com.example.data.ContractCompany
 import com.example.data.DailyExpense
 import com.example.data.DailySummary
 import com.example.data.DriverAccessoryPricing
 import com.example.data.ExpenseCategory
+import com.example.data.OfficeSale
 import com.example.data.OrderQuantities
 import com.example.data.OrderStatus
 import com.example.data.UiState
@@ -23,6 +27,7 @@ import com.example.data.todayDayKey
 import com.example.util.PasswordUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,13 +38,17 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AguaViewModel(
     private val repository: AguaCristalinaRepository,
+    private val businessRepository: BusinessRepository,
     val currentUserId: String,
     val googleDisplayName: String,
     val googleEmail: String,
@@ -95,23 +104,73 @@ class AguaViewModel(
         initialValue = isAdminAccount,
     )
 
-    val authorizedDriversState: StateFlow<UiState<List<AuthorizedDriver>>> =
+    val authorizedBossState: StateFlow<UiState<AuthorizedBoss?>> =
         if (isAdminAccount) {
-            repository.observeAllAuthorizedDrivers(currentUserId)
-                .toUiStateFlow("AguaVM", "No se pudo cargar el equipo de domiciliarios.")
+            MutableStateFlow<UiState<AuthorizedBoss?>>(UiState.Success(null)).asStateFlow()
         } else {
-            flowOf(emptyList<AuthorizedDriver>())
+            businessRepository.observeAuthorizedBoss(currentUserId, googleEmail)
+                .toUiStateFlow("AguaVM", "No se pudo validar tu acceso de jefe.")
+        }
+
+    val isAuthorizedBoss: StateFlow<Boolean> = authorizedBossState.map { state ->
+        val boss = (state as? UiState.Success)?.data
+        isAdminAccount || (boss != null && boss.active)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS),
+        initialValue = isAdminAccount,
+    )
+
+    val authorizedBossesState: StateFlow<UiState<List<AuthorizedBoss>>> =
+        if (isAdminAccount) {
+            businessRepository.observeAllAuthorizedBosses(currentUserId)
+                .toUiStateFlow("AguaVM", "No se pudieron cargar las cuentas de jefe.")
+        } else {
+            flowOf(emptyList<AuthorizedBoss>())
                 .toUiStateFlow("AguaVM", "", UiState.Success(emptyList()))
         }
 
+    val authorizedDriversState: StateFlow<UiState<List<AuthorizedDriver>>> =
+        isAuthorizedBoss.flatMapLatest { allowed ->
+            if (allowed) repository.observeAllAuthorizedDrivers(currentUserId)
+            else flowOf(emptyList())
+        }.toUiStateFlow(
+            "AguaVM",
+            "No se pudo cargar el equipo de domiciliarios.",
+            initial = if (isAdminAccount) UiState.Loading else UiState.Success(emptyList()),
+        )
+
     val adminOrdersState: StateFlow<UiState<List<WaterOrder>>> =
-        if (isAdminAccount) {
-            repository.observeAllOrdersAdmin(currentUserId)
-                .toUiStateFlow("AguaVM", "No se pudieron cargar los pedidos de la empresa.")
-        } else {
-            flowOf(emptyList<WaterOrder>())
-                .toUiStateFlow("AguaVM", "", UiState.Success(emptyList()))
-        }
+        isAuthorizedBoss.flatMapLatest { allowed ->
+            if (allowed) repository.observeAllOrdersAdmin(currentUserId)
+            else flowOf(emptyList())
+        }.toUiStateFlow(
+            "AguaVM",
+            "No se pudieron cargar los pedidos de la empresa.",
+            initial = if (isAdminAccount) UiState.Loading else UiState.Success(emptyList()),
+        )
+
+    val officeSalesState: StateFlow<UiState<List<OfficeSale>>> =
+        isAuthorizedBoss.flatMapLatest { allowed ->
+            if (allowed) businessRepository.observeOfficeSales(currentUserId)
+            else flowOf(emptyList())
+        }.toUiStateFlow(
+            "AguaVM",
+            "No se pudieron cargar las ventas de oficina.",
+            initial = if (isAdminAccount) UiState.Loading else UiState.Success(emptyList()),
+        )
+
+    val contractCompaniesState: StateFlow<UiState<List<ContractCompany>>> =
+        combine(isAuthorizedDriver, isAuthorizedBoss) { driver, boss -> driver || boss }
+            .distinctUntilChanged()
+            .flatMapLatest { allowed ->
+                if (allowed) businessRepository.observeContractCompanies(currentUserId)
+                else flowOf(emptyList())
+            }.toUiStateFlow(
+                "AguaVM",
+                "No se pudieron cargar las empresas con contrato.",
+                initial = UiState.Success(emptyList()),
+            )
 
     val accessoryPricingState: StateFlow<UiState<DriverAccessoryPricing>> =
         repository.observeDriverAccessoryPricing(currentUserId)
@@ -171,6 +230,8 @@ class AguaViewModel(
         var base = 0
         var gross = 0L
         var productCost = 0L
+        var contractCount = 0
+        var contractEarnings = 0L
 
         for (order in orders) {
             val q = order.toQuantities()
@@ -181,17 +242,25 @@ class AguaViewModel(
             botellonNuevo += q.botellonNuevoQty
             valvula += q.valvulaQty
             base += q.baseQty
-            gross += order.totalAmount
-            productCost += if (order.estimatedCost > 0L) {
-                order.estimatedCost
+            if (order.isContract) {
+                // Contract companies pay $0 cash to driver; water cost is NOT owed by driver;
+                // company credits the agreed delivery fee to the driver instead.
+                contractCount++
+                contractEarnings += order.contractDeliveryFee
             } else {
-                company.calculateCost(q, accessories)
+                gross += order.totalAmount
+                productCost += if (order.estimatedCost > 0L) {
+                    order.estimatedCost
+                } else {
+                    company.calculateCost(q, accessories)
+                }
             }
         }
 
         DailySummary(
             dayKey = dayKey,
             deliveredOrdersCount = orders.size,
+            contractOrdersCount = contractCount,
             totalUnits = botellon + paca24 + bolsa6l + hielo3kg + botellonNuevo + valvula + base,
             botellonUnits = botellon,
             paca24Units = paca24,
@@ -203,6 +272,7 @@ class AguaViewModel(
             grossSales = gross,
             productCost = productCost,
             motoRentalCost = 0L,
+            contractDeliveryEarnings = contractEarnings,
             operatingExpenses = expenses.sumOf { it.amount },
         )
     }
@@ -252,6 +322,7 @@ class AguaViewModel(
 
     private fun resolveAllowedRole(): UserRole = when {
         isAdminAccount -> UserRole.ADMIN
+        isAuthorizedBoss.value -> UserRole.BOSS
         isAuthorizedDriver.value -> UserRole.DRIVER
         else -> UserRole.CLIENT
     }
@@ -331,7 +402,7 @@ class AguaViewModel(
         exists: Boolean,
         onDone: () -> Unit = {},
     ) {
-        if (!isAdminAccount) return
+        if (!isAdminAccount && !isAuthorizedBoss.value) return
         val trimmedPassword = initialPassword.trim()
         val salt = if (trimmedPassword.isNotBlank()) PasswordUtils.generateSaltHex() else null
         val hash = if (salt != null) PasswordUtils.hashPassword(trimmedPassword, salt) else null
@@ -434,7 +505,7 @@ class AguaViewModel(
     }
 
     fun toggleDriverActive(driver: AuthorizedDriver, active: Boolean) {
-        if (!isAdminAccount) return
+        if (!isAdminAccount && !isAuthorizedBoss.value) return
         launchAction(
             successMsg = if (active) "${driver.displayName} reactivado" else "${driver.displayName} suspendido",
             errorFallback = "No se pudo actualizar el estado del domiciliario.",
@@ -444,12 +515,164 @@ class AguaViewModel(
     }
 
     fun deleteAuthorizedDriver(driver: AuthorizedDriver) {
-        if (!isAdminAccount) return
+        if (!isAdminAccount && !isAuthorizedBoss.value) return
         launchAction(
             successMsg = "Domiciliario eliminado",
             errorFallback = "No se pudo eliminar el domiciliario.",
         ) {
             repository.deleteAuthorizedDriver(currentUserId, driver.email)
+        }
+    }
+
+    // ---- BOSS ACCOUNTS ----
+    fun saveAuthorizedBoss(
+        email: String,
+        displayName: String,
+        active: Boolean,
+        exists: Boolean,
+        onDone: () -> Unit = {},
+    ) {
+        if (!isAdminAccount) return
+        launchAction(
+            successMsg = if (exists) "Cuenta de Jefe actualizada" else "Cuenta de Jefe autorizada",
+            errorFallback = "No se pudo guardar la cuenta de Jefe.",
+            onSuccess = onDone,
+        ) {
+            businessRepository.saveAuthorizedBoss(currentUserId, email, displayName, active, exists)
+        }
+    }
+
+    fun deleteAuthorizedBoss(boss: AuthorizedBoss) {
+        if (!isAdminAccount) return
+        launchAction(
+            successMsg = "Acceso de Jefe eliminado",
+            errorFallback = "No se pudo eliminar la cuenta de Jefe.",
+        ) {
+            businessRepository.deleteAuthorizedBoss(currentUserId, boss.email)
+        }
+    }
+
+    // ---- CONTRACT COMPANIES ----
+    fun saveContractCompany(
+        existingId: String?,
+        name: String,
+        address: String,
+        phone: String,
+        notes: String,
+        deliveryFee: Long,
+        botellonContractPrice: Long,
+        active: Boolean,
+        onDone: () -> Unit = {},
+    ) {
+        if (!isAdminAccount && !isAuthorizedBoss.value) return
+        launchAction(
+            successMsg = if (existingId.isNullOrBlank()) "Empresa con contrato creada" else "Empresa actualizada",
+            errorFallback = "No se pudo guardar la empresa con contrato.",
+            onSuccess = onDone,
+        ) {
+            businessRepository.saveContractCompany(
+                userId = currentUserId,
+                existingId = existingId,
+                name = name,
+                address = address,
+                phone = phone,
+                notes = notes,
+                deliveryFee = deliveryFee,
+                botellonContractPrice = botellonContractPrice,
+                active = active,
+            )
+        }
+    }
+
+    fun deleteContractCompany(company: ContractCompany) {
+        if (!isAdminAccount && !isAuthorizedBoss.value) return
+        launchAction(
+            successMsg = "Empresa eliminada",
+            errorFallback = "No se pudo eliminar la empresa.",
+        ) {
+            businessRepository.deleteContractCompany(currentUserId, company.id)
+        }
+    }
+
+    // ---- ADMIN OFFICE SALES ----
+    fun createOfficeSale(
+        customerName: String,
+        notes: String,
+        quantities: OrderQuantities,
+        customTotalOverride: Long?,
+        onSuccess: () -> Unit = {},
+    ) {
+        if (!isAdminAccount) return
+        val company = (companyPricingState.value as? UiState.Success)?.data ?: CompanyPricing()
+        val computedTotal = company.calculateOfficeTotal(quantities)
+        val finalTotal = (customTotalOverride ?: computedTotal).coerceIn(0L, 50_000_000L)
+        val profile = (userProfileState.value as? UiState.Success)?.data
+        val sellerName = profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        launchAction(
+            successMsg = "Venta en oficina registrada (${quantities.totalItems} unid.)",
+            errorFallback = "No se pudo registrar la venta de oficina.",
+            onSuccess = onSuccess,
+        ) {
+            businessRepository.createOfficeSale(
+                adminUid = currentUserId,
+                sellerName = sellerName,
+                customerName = customerName,
+                notes = notes,
+                dayKey = _selectedDayKey.value,
+                quantities = quantities,
+                totalAmount = finalTotal,
+            )
+        }
+    }
+
+    fun deleteOfficeSale(saleId: String) {
+        if (!isAdminAccount) return
+        launchAction(
+            successMsg = "Venta de oficina eliminada",
+            errorFallback = "No se pudo eliminar la venta de oficina.",
+        ) {
+            businessRepository.deleteOfficeSale(currentUserId, saleId)
+        }
+    }
+
+    fun logContractDelivery(
+        company: ContractCompany,
+        notes: String,
+        markDeliveredNow: Boolean,
+        quantities: OrderQuantities,
+        onSuccess: () -> Unit,
+    ) {
+        val profile = (userProfileState.value as? UiState.Success)?.data
+        val driverAuth = (authorizedDriverState.value as? UiState.Success)?.data
+        val driverName = driverAuth?.displayName?.ifBlank {
+            profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        } ?: profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        val driverPhone = driverAuth?.phone?.ifBlank { profile?.phone.orEmpty() }
+            ?: profile?.phone.orEmpty()
+        val pricing = (companyPricingState.value as? UiState.Success)?.data ?: CompanyPricing()
+        val contractValue = quantities.botellonQty * company.botellonContractPrice +
+            quantities.paca24Qty * pricing.officePaca24Price +
+            quantities.bolsa6lQty * pricing.officeBolsa6lPrice +
+            quantities.hielo3kgQty * pricing.officeHielo3kgPrice +
+            quantities.botellonNuevoQty * pricing.botellonNuevoRefPrice +
+            quantities.valvulaQty * pricing.valvulaRefPrice +
+            quantities.baseQty * pricing.baseRefPrice
+        launchAction(
+            successMsg = "Entrega por contrato registrada · Domicilio +$${company.deliveryFee} a tu favor",
+            errorFallback = "No se pudo registrar la entrega por contrato.",
+            onSuccess = onSuccess,
+        ) {
+            businessRepository.createContractDeliveryOrder(
+                driverId = currentUserId,
+                driverName = driverName,
+                driverPhone = driverPhone,
+                company = company,
+                notes = notes,
+                dayKey = _selectedDayKey.value,
+                markDeliveredNow = markDeliveredNow,
+                quantities = quantities,
+                contractOrderTotal = contractValue,
+            )
         }
     }
 
@@ -647,9 +870,13 @@ class AguaViewModel(
     fun deliverOrder(order: WaterOrder, finalTotalAmount: Long) {
         val company = (companyPricingState.value as? UiState.Success)?.data ?: CompanyPricing()
         val accessories = (accessoryPricingState.value as? UiState.Success)?.data ?: DriverAccessoryPricing(userId = currentUserId)
-        val computedCost = company.calculateCost(order.toQuantities(), accessories)
+        val computedCost = if (order.isContract) 0L else company.calculateCost(order.toQuantities(), accessories)
         launchAction(
-            successMsg = "Entrega confirmada en efectivo · Sumado a ventas",
+            successMsg = if (order.isContract) {
+                "Entrega por contrato confirmada · Domicilio sumado a tu favor"
+            } else {
+                "Entrega confirmada en efectivo · Sumado a ventas"
+            },
             errorFallback = "No se pudo marcar como entregado.",
         ) {
             repository.markOrderDelivered(

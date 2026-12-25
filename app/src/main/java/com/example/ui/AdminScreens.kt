@@ -169,7 +169,7 @@ fun AdminDriversScreen(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "Cuentas de domiciliarios",
+                                text = "Domiciliarios · Gestión de Jefe",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = Color.White,
                             )
@@ -718,6 +718,11 @@ fun AdminPricingScreen(
     var baseCost by remember(current.updatedAt, current.baseCost) { mutableStateOf(current.baseCost.toString()) }
     var baseRef by remember(current.updatedAt, current.baseRefPrice) { mutableStateOf(current.baseRefPrice.toString()) }
 
+    var offBotellon by remember(current.updatedAt, current.officeBotellonPrice) { mutableStateOf(current.officeBotellonPrice.toString()) }
+    var offPaca24 by remember(current.updatedAt, current.officePaca24Price) { mutableStateOf(current.officePaca24Price.toString()) }
+    var offBolsa6l by remember(current.updatedAt, current.officeBolsa6lPrice) { mutableStateOf(current.officeBolsa6lPrice.toString()) }
+    var offHielo3kg by remember(current.updatedAt, current.officeHielo3kgPrice) { mutableStateOf(current.officeHielo3kgPrice.toString()) }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -790,6 +795,64 @@ fun AdminPricingScreen(
         }
 
         item {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Precios de oficina (mostrador)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Precios para clientes que compran directamente en la oficina. Puedes cambiarlos cada año.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = offBotellon,
+                            onValueChange = { offBotellon = it.filter(Char::isDigit).take(7) },
+                            label = { Text("Botellón 20 L") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = offHielo3kg,
+                            onValueChange = { offHielo3kg = it.filter(Char::isDigit).take(7) },
+                            label = { Text("Hielo 3 kg") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = offBolsa6l,
+                            onValueChange = { offBolsa6l = it.filter(Char::isDigit).take(7) },
+                            label = { Text("Bolsa 6 L") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = offPaca24,
+                            onValueChange = { offPaca24 = it.filter(Char::isDigit).take(7) },
+                            label = { Text("Paca x24") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
             Button(
                 onClick = {
                     onSavePricing(
@@ -808,6 +871,10 @@ fun AdminPricingScreen(
                             valvulaRefPrice = vRef.toLongOrNull() ?: current.valvulaRefPrice,
                             baseCost = baseCost.toLongOrNull() ?: current.baseCost,
                             baseRefPrice = baseRef.toLongOrNull() ?: current.baseRefPrice,
+                            officeBotellonPrice = offBotellon.toLongOrNull() ?: current.officeBotellonPrice,
+                            officePaca24Price = offPaca24.toLongOrNull() ?: current.officePaca24Price,
+                            officeBolsa6lPrice = offBolsa6l.toLongOrNull() ?: current.officeBolsa6lPrice,
+                            officeHielo3kgPrice = offHielo3kg.toLongOrNull() ?: current.officeHielo3kgPrice,
                         )
                     )
                 },

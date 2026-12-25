@@ -17,7 +17,8 @@ const val ADMIN_EMAIL = "dario.guerrero@est.iudigital.edu.co"
 enum class UserRole(val label: String, val subtitle: String) {
     CLIENT("Cliente", "Haz pedidos de agua y sigue tu entrega en vivo"),
     DRIVER("Domiciliario", "Gestiona domicilios, ventas y ganancias del día"),
-    ADMIN("Administrador", "Autoriza domiciliarios y controla precios oficiales");
+    ADMIN("Administrador", "Ventas en oficina, precios, pedidos y acceso de Jefe"),
+    BOSS("Jefe", "Crea domiciliarios y contratos, supervisa reportes y estadísticas");
 
     companion object {
         fun fromRaw(raw: String?): UserRole =
@@ -38,10 +39,12 @@ enum class OrderStatus(val label: String) {
 }
 
 enum class PaymentMethod(val label: String, val shortLabel: String) {
-    CASH("Efectivo contra entrega", "Efectivo");
+    CASH("Efectivo contra entrega", "Efectivo"),
+    CONTRACT("Empresa con contrato", "Contrato");
 
     companion object {
-        fun fromRaw(raw: String?): PaymentMethod = CASH
+        fun fromRaw(raw: String?): PaymentMethod =
+            if (raw == CONTRACT.name) CONTRACT else CASH
     }
 }
 
@@ -218,6 +221,10 @@ data class CompanyPricing(
     val valvulaCost: Long = 9000L,
     val baseRefPrice: Long = 25000L,
     val baseCost: Long = 15000L,
+    val officeBotellonPrice: Long = 5000L,
+    val officePaca24Price: Long = 6000L,
+    val officeBolsa6lPrice: Long = 2000L,
+    val officeHielo3kgPrice: Long = 5000L,
     val updatedBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
@@ -231,6 +238,25 @@ data class CompanyPricing(
         WaterProduct.VALVULA -> accessoryPricing?.valvulaPrice ?: valvulaRefPrice
         WaterProduct.BASE_BOTELLON -> accessoryPricing?.basePrice ?: baseRefPrice
     }
+
+    fun officePriceOf(product: WaterProduct): Long = when (product) {
+        WaterProduct.BOTELLON -> officeBotellonPrice
+        WaterProduct.PACA_24 -> officePaca24Price
+        WaterProduct.BOLSA_6L -> officeBolsa6lPrice
+        WaterProduct.HIELO_3KG -> officeHielo3kgPrice
+        WaterProduct.BOTELLON_NUEVO -> botellonNuevoRefPrice
+        WaterProduct.VALVULA -> valvulaRefPrice
+        WaterProduct.BASE_BOTELLON -> baseRefPrice
+    }
+
+    fun calculateOfficeTotal(qty: OrderQuantities): Long =
+        qty.botellonQty * officeBotellonPrice +
+            qty.paca24Qty * officePaca24Price +
+            qty.bolsa6lQty * officeBolsa6lPrice +
+            qty.hielo3kgQty * officeHielo3kgPrice +
+            qty.botellonNuevoQty * botellonNuevoRefPrice +
+            qty.valvulaQty * valvulaRefPrice +
+            qty.baseQty * baseRefPrice
 
     fun costOf(product: WaterProduct, accessoryPricing: DriverAccessoryPricing? = null): Long = when (product) {
         WaterProduct.BOTELLON -> botellonCost
@@ -324,6 +350,9 @@ data class WaterOrder(
     val customerLat: Double? = null,
     val customerLng: Double? = null,
     val paymentMethod: String = PaymentMethod.CASH.name,
+    val contractCompanyId: String = "",
+    val contractCompanyName: String = "",
+    val contractDeliveryFee: Long = 0L,
     val status: String = OrderStatus.PENDING.name,
     val dayKey: String = todayDayKey(),
     val botellonQty: Long = 0L,
@@ -343,6 +372,8 @@ data class WaterOrder(
 ) {
     val parsedStatus: OrderStatus get() = OrderStatus.fromRaw(status)
     val parsedPayment: PaymentMethod get() = PaymentMethod.fromRaw(paymentMethod)
+    val isContract: Boolean
+        get() = parsedPayment == PaymentMethod.CONTRACT || contractCompanyId.isNotBlank()
     val hasGpsLocation: Boolean
         get() = customerLat != null && customerLng != null &&
             customerLat in -90.0..90.0 && customerLng in -180.0..180.0
@@ -406,6 +437,7 @@ sealed interface UiState<out T> {
 data class DailySummary(
     val dayKey: String,
     val deliveredOrdersCount: Int,
+    val contractOrdersCount: Int = 0,
     val totalUnits: Int,
     val botellonUnits: Int,
     val paca24Units: Int,
@@ -417,12 +449,17 @@ data class DailySummary(
     val grossSales: Long,
     val productCost: Long,
     val motoRentalCost: Long = 0L,
+    val contractDeliveryEarnings: Long = 0L,
     val operatingExpenses: Long,
 ) {
-    val totalToCompany: Long get() = productCost + motoRentalCost
-    val gainAfterCompany: Long get() = grossSales - productCost - motoRentalCost
-    val netProfit: Long get() = grossSales - productCost - motoRentalCost - operatingExpenses
-    val marginPercent: Int get() = if (grossSales > 0L) ((netProfit * 100.0) / grossSales).toInt() else 0
+    val totalToCompany: Long get() = productCost + motoRentalCost - contractDeliveryEarnings
+    val gainAfterCompany: Long get() = grossSales - productCost - motoRentalCost + contractDeliveryEarnings
+    val netProfit: Long get() = grossSales - productCost - motoRentalCost + contractDeliveryEarnings - operatingExpenses
+    val marginPercent: Int
+        get() {
+            val revenueBase = grossSales + contractDeliveryEarnings
+            return if (revenueBase > 0L) ((netProfit * 100.0) / revenueBase).toInt() else 0
+        }
 }
 
 fun todayDayKey(): String {

@@ -75,6 +75,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.CompanyPricing
+import com.example.data.ContractCompany
 import com.example.data.DriverAccessoryPricing
 import com.example.data.OrderQuantities
 import com.example.data.OrderStatus
@@ -105,6 +106,7 @@ fun DriverOrdersScreen(
     driverOrdersState: UiState<List<WaterOrder>>,
     companyPricing: CompanyPricing,
     accessoryPricing: DriverAccessoryPricing,
+    contractCompanies: List<ContractCompany> = emptyList(),
     isBusy: Boolean,
     onClaimOrder: (orderId: String, onSuccess: () -> Unit) -> Unit,
     onClaimOrders: (orderIds: List<String>, onSuccess: () -> Unit) -> Unit,
@@ -121,6 +123,13 @@ fun DriverOrdersScreen(
         customTotalOverride: Long?,
         onSuccess: () -> Unit,
     ) -> Unit,
+    onLogContractDelivery: (
+        company: ContractCompany,
+        notes: String,
+        markDeliveredNow: Boolean,
+        quantities: OrderQuantities,
+        onSuccess: () -> Unit,
+    ) -> Unit = { _, _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var selectedFilter by remember { mutableStateOf(DriverOrderFilter.PENDING) }
@@ -424,10 +433,16 @@ fun DriverOrdersScreen(
         ManualOrderSheet(
             companyPricing = companyPricing,
             accessoryPricing = accessoryPricing,
+            contractCompanies = contractCompanies.filter { it.active },
             isBusy = isBusy,
             onDismiss = { showManualSheet = false },
             onSave = { name, address, phone, notes, markDelivered, qty, customTotal ->
                 onLogManualOrder(name, address, phone, notes, markDelivered, qty, customTotal) {
+                    showManualSheet = false
+                }
+            },
+            onSaveContract = { company, notes, markDelivered, qty ->
+                onLogContractDelivery(company, notes, markDelivered, qty) {
                     showManualSheet = false
                 }
             },
@@ -564,11 +579,36 @@ private fun DriverOrderCard(
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = formatCop(order.totalAmount),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    if (order.isContract) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = "Contrato · Sin cobro",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                            if (order.contractDeliveryFee > 0L) {
+                                Text(
+                                    text = "Domicilio +${formatCop(order.contractDeliveryFee)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = formatCop(order.totalAmount),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
 
@@ -858,7 +898,11 @@ private fun OrderDetailRouteSheet(
                     }
 
                     Text(
-                        text = "${order.itemsSummary()} · Efectivo (${formatCop(order.totalAmount)})",
+                        text = if (order.isContract) {
+                            "${order.itemsSummary()} · Contrato sin cobro (domicilio +${formatCop(order.contractDeliveryFee)})"
+                        } else {
+                            "${order.itemsSummary()} · Efectivo (${formatCop(order.totalAmount)})"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
@@ -897,7 +941,14 @@ private fun OrderDetailRouteSheet(
                             "Abre tu app de mapas favorita para guiarte hasta la dirección."
                         },
                     )
-                    RouteStepRow("4", "Cobra en efectivo contra entrega y marca Entregado para generar comprobante.")
+                    RouteStepRow(
+                        "4",
+                        if (order.isContract) {
+                            "Empresa con contrato: no cobres al cliente. Marca Entregado para descontar el agua y sumar tu domicilio."
+                        } else {
+                            "Cobra en efectivo contra entrega y marca Entregado para generar comprobante."
+                        },
+                    )
                 }
             }
 
@@ -1014,55 +1065,90 @@ private fun DeliverConfirmSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(text = "Confirmar entrega en efectivo", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                text = if (order.isContract) "Confirmar entrega de contrato" else "Confirmar entrega en efectivo",
+                style = MaterialTheme.typography.headlineSmall,
+            )
             Text(
                 text = "${order.customerName} · ${order.itemsSummary()}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            if (order.isContract) {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Payments,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = if (order.hasVariableAccessories) {
-                            "Este pedido incluye accesorios de precio variable. Verifica o ajusta el valor final cobrado al cliente."
-                        } else {
-                            "Pago recibido en efectivo contra entrega."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "No cobres efectivo a esta empresa.",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        Text(
+                            text = "Cobro en mano: $0 · La empresa descuenta el agua entregada y suma +${formatCop(order.contractDeliveryFee)} de domicilio a tu cuenta.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
                 }
-            }
-            OutlinedTextField(
-                value = finalTotalText,
-                onValueChange = { finalTotalText = it.filter(Char::isDigit).take(8) },
-                label = { Text("Total final cobrado (COP)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("deliver_final_total_input"),
-            )
-            Button(
-                onClick = {
-                    val finalAmount = finalTotalText.toLongOrNull() ?: suggestedTotal
-                    onConfirm(finalAmount)
-                },
-                enabled = !isBusy,
-                modifier = Modifier.fillMaxWidth().height(50.dp).testTag("confirm_delivery_button"),
-            ) {
-                Text("Confirmar entrega · ${formatCop(finalTotalText.toLongOrNull() ?: suggestedTotal)}")
+                Button(
+                    onClick = { onConfirm(order.totalAmount) },
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("confirm_delivery_button"),
+                ) {
+                    Text("Confirmar entrega · Domicilio +${formatCop(order.contractDeliveryFee)}")
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Payments,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = if (order.hasVariableAccessories) {
+                                "Este pedido incluye accesorios de precio variable. Verifica o ajusta el valor final cobrado al cliente."
+                            } else {
+                                "Pago recibido en efectivo contra entrega."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = finalTotalText,
+                    onValueChange = { finalTotalText = it.filter(Char::isDigit).take(8) },
+                    label = { Text("Total final cobrado (COP)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("deliver_final_total_input"),
+                )
+                Button(
+                    onClick = {
+                        val finalAmount = finalTotalText.toLongOrNull() ?: suggestedTotal
+                        onConfirm(finalAmount)
+                    },
+                    enabled = !isBusy,
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("confirm_delivery_button"),
+                ) {
+                    Text("Confirmar entrega · ${formatCop(finalTotalText.toLongOrNull() ?: suggestedTotal)}")
+                }
             }
         }
     }
@@ -1073,6 +1159,7 @@ private fun DeliverConfirmSheet(
 private fun ManualOrderSheet(
     companyPricing: CompanyPricing,
     accessoryPricing: DriverAccessoryPricing,
+    contractCompanies: List<ContractCompany>,
     isBusy: Boolean,
     onDismiss: () -> Unit,
     onSave: (
@@ -1084,8 +1171,18 @@ private fun ManualOrderSheet(
         quantities: OrderQuantities,
         customTotalOverride: Long?,
     ) -> Unit,
+    onSaveContract: (
+        company: ContractCompany,
+        notes: String,
+        markDeliveredNow: Boolean,
+        quantities: OrderQuantities,
+    ) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var isContractMode by remember { mutableStateOf(false) }
+    var selectedCompany by remember(contractCompanies) {
+        mutableStateOf(contractCompanies.firstOrNull())
+    }
     var quantities by remember { mutableStateOf(OrderQuantities(botellonQty = 1)) }
     var customerName by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
@@ -1098,6 +1195,7 @@ private fun ManualOrderSheet(
     val computedTotal = companyPricing.calculateTotal(quantities, accessoryPricing)
     val customOverride = customTotalText.toLongOrNull()
     val effectiveTotal = customOverride ?: computedTotal
+    val contractFee = selectedCompany?.deliveryFee ?: 0L
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -1108,16 +1206,126 @@ private fun ManualOrderSheet(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(text = "Registrar venta o pedido", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                text = "Ventas directas en efectivo. Los accesorios usan tus precios configurados en «Ganancias».",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text(text = "Registrar venta o entrega", style = MaterialTheme.typography.headlineSmall)
 
-            WaterProduct.entries.forEach { product ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !isContractMode,
+                    onClick = { isContractMode = false },
+                    label = { Text("Particular (efectivo)") },
+                    modifier = Modifier.testTag("manual_mode_cash"),
+                )
+                FilterChip(
+                    selected = isContractMode,
+                    onClick = {
+                        isContractMode = true
+                        if (selectedCompany == null) selectedCompany = contractCompanies.firstOrNull()
+                    },
+                    label = { Text("Empresa con contrato") },
+                    modifier = Modifier.testTag("manual_mode_contract"),
+                )
+            }
+
+            if (isContractMode) {
+                if (contractCompanies.isEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "No hay empresas con contrato activas todavía. Pide al Jefe que agregue una en su pestaña «Contratos».",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(12.dp),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Selecciona la empresa con contrato",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    contractCompanies.forEach { company ->
+                        val picked = selectedCompany?.id == company.id
+                        Surface(
+                            onClick = { selectedCompany = company },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (picked) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerLow
+                            },
+                            border = BorderStroke(
+                                width = if (picked) 2.dp else 1.dp,
+                                color = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                            modifier = Modifier.fillMaxWidth().testTag("pick_contract_${company.id}"),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = company.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (company.address.isNotBlank()) append("${company.address} · ")
+                                        append("Domicilio +${formatCop(company.deliveryFee)}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    selectedCompany?.let { company ->
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Cobro en mano: $0 · Agua descontada de tu cuenta · Domicilio a tu favor: +${formatCop(company.deliveryFee)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "Ventas directas en efectivo. Los accesorios usan tus precios configurados en «Ganancias».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            val productsToShow = if (isContractMode) {
+                listOf(
+                    WaterProduct.BOTELLON,
+                    WaterProduct.PACA_24,
+                    WaterProduct.BOLSA_6L,
+                    WaterProduct.HIELO_3KG,
+                )
+            } else {
+                WaterProduct.entries
+            }
+
+            productsToShow.forEach { product ->
                 val qty = quantities.qtyOf(product)
-                val unitPrice = companyPricing.priceOf(product, accessoryPricing)
+                val unitPrice = if (isContractMode) {
+                    if (product == WaterProduct.BOTELLON) {
+                        selectedCompany?.botellonContractPrice ?: companyPricing.officeBotellonPrice
+                    } else {
+                        companyPricing.officePriceOf(product)
+                    }
+                } else {
+                    companyPricing.priceOf(product, accessoryPricing)
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1125,11 +1333,15 @@ private fun ManualOrderSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (product.variablePrice) "${product.title} *" else product.title,
+                            text = if (!isContractMode && product.variablePrice) "${product.title} *" else product.title,
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
-                            text = formatCop(unitPrice),
+                            text = if (isContractMode) {
+                                "Contrato (ref. ${formatCop(unitPrice)})"
+                            } else {
+                                formatCop(unitPrice)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -1142,38 +1354,41 @@ private fun ManualOrderSheet(
                 }
             }
 
-            OutlinedTextField(
-                value = customTotalText,
-                onValueChange = { customTotalText = it.filter(Char::isDigit).take(8) },
-                label = { Text("Ajustar total final COP (opcional)") },
-                placeholder = { Text("Calculado: ${formatCop(computedTotal)}") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = customerName,
-                onValueChange = { if (it.length <= 80) customerName = it },
-                label = { Text("Cliente (opcional)") },
-                placeholder = { Text("Cliente directo") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = address,
-                onValueChange = { if (it.length <= 160) address = it },
-                label = { Text("Dirección o referencia (opcional)") },
-                placeholder = { Text("Venta directa") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = phone,
-                onValueChange = { if (it.length <= 24) phone = it },
-                label = { Text("Teléfono (opcional)") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (!isContractMode) {
+                OutlinedTextField(
+                    value = customTotalText,
+                    onValueChange = { customTotalText = it.filter(Char::isDigit).take(8) },
+                    label = { Text("Ajustar total final COP (opcional)") },
+                    placeholder = { Text("Calculado: ${formatCop(computedTotal)}") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = customerName,
+                    onValueChange = { if (it.length <= 80) customerName = it },
+                    label = { Text("Cliente (opcional)") },
+                    placeholder = { Text("Cliente directo") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { if (it.length <= 160) address = it },
+                    label = { Text("Dirección o referencia (opcional)") },
+                    placeholder = { Text("Venta directa") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = phone,
+                    onValueChange = { if (it.length <= 24) phone = it },
+                    label = { Text("Teléfono (opcional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             OutlinedTextField(
                 value = notes,
                 onValueChange = { if (it.length <= 200) notes = it },
@@ -1190,7 +1405,11 @@ private fun ManualOrderSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Ya fue entregado", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Suma de inmediato a tus ventas en efectivo del día",
+                        if (isContractMode) {
+                            "Descuenta el agua y suma el domicilio a tu cuenta hoy"
+                        } else {
+                            "Suma de inmediato a tus ventas en efectivo del día"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1198,23 +1417,39 @@ private fun ManualOrderSheet(
                 Switch(checked = markDeliveredNow, onCheckedChange = { markDeliveredNow = it })
             }
 
+            val canSave = if (isContractMode) {
+                totalItems > 0 && selectedCompany != null && !isBusy
+            } else {
+                totalItems > 0 && !isBusy
+            }
+
             Button(
                 onClick = {
-                    onSave(
-                        customerName,
-                        address,
-                        phone,
-                        notes,
-                        markDeliveredNow,
-                        quantities,
-                        customOverride,
-                    )
+                    if (isContractMode) {
+                        val company = selectedCompany ?: return@Button
+                        onSaveContract(company, notes, markDeliveredNow, quantities)
+                    } else {
+                        onSave(
+                            customerName,
+                            address,
+                            phone,
+                            notes,
+                            markDeliveredNow,
+                            quantities,
+                            customOverride,
+                        )
+                    }
                 },
-                enabled = totalItems > 0 && !isBusy,
+                enabled = canSave,
                 modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_manual_order_button"),
             ) {
                 Text(
-                    if (totalItems > 0) "Guardar · ${formatCop(effectiveTotal)}" else "Selecciona un producto",
+                    when {
+                        totalItems <= 0 -> "Selecciona un producto"
+                        isContractMode && selectedCompany == null -> "Elige una empresa"
+                        isContractMode -> "Guardar contrato · Domicilio +${formatCop(contractFee)}"
+                        else -> "Guardar · ${formatCop(effectiveTotal)}"
+                    },
                     fontWeight = FontWeight.Bold,
                 )
             }

@@ -463,5 +463,215 @@ test("Driver can claim pending orders with empty/null driverId or legacy missing
   );
 });
 
+test("Boss can view office sales, orders, and drivers, but cannot write office_sales or escalate to ADMIN", async () => {
+  const adminDb = ctx(ADMIN_UID, ADMIN_EMAIL, true);
+  const bossEmail = "jefe.agua@example.com";
+  const bossUid = "boss_jefe_01";
+  const bossDb = ctx(bossUid, bossEmail, true);
+  const rogueDb = ctx(ROGUE_UID, ROGUE_EMAIL, true);
+  const ts = new Date(Date.now() - 5000);
 
+  // Rogue cannot authorize a Boss
+  await assertFails(
+    rogueDb.collection("authorized_bosses").doc(bossEmail).set({
+      email: bossEmail,
+      displayName: "Jefe Falso",
+      active: true,
+      createdBy: ROGUE_UID,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
 
+  // Admin authorizes Boss
+  await assertSucceeds(
+    adminDb.collection("authorized_bosses").doc(bossEmail).set({
+      email: bossEmail,
+      displayName: "Jefe General",
+      active: true,
+      createdBy: ADMIN_UID,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Admin updates config/pricing with office counter prices
+  await assertSucceeds(
+    adminDb.collection("config").doc("pricing").set(
+      validCompanyPricing(ADMIN_UID, {
+        officeBotellonPrice: 5000,
+        officePaca24Price: 6000,
+        officeBolsa6lPrice: 2000,
+        officeHielo3kgPrice: 5000,
+      })
+    )
+  );
+
+  // Admin records an office sale
+  const officeSale = {
+    sellerId: ADMIN_UID,
+    sellerName: "Administrador",
+    customerName: "Cliente Mostrador",
+    dayKey: "2026-12-25",
+    botellonQty: 2,
+    paca24Qty: 1,
+    bolsa6lQty: 1,
+    hielo3kgQty: 1,
+    botellonNuevoQty: 0,
+    valvulaQty: 0,
+    baseQty: 0,
+    totalItems: 5,
+    totalAmount: 23000,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+  await assertSucceeds(adminDb.collection("office_sales").doc("sale_1").set(officeSale));
+
+  // Boss can read office_sales, orders, and list authorized_drivers
+  await assertSucceeds(bossDb.collection("office_sales").get());
+  await assertSucceeds(bossDb.collection("orders").get());
+  await assertSucceeds(bossDb.collection("authorized_drivers").get());
+
+  // Boss CANNOT write or delete office_sales
+  await assertFails(bossDb.collection("office_sales").doc("sale_2").set({ ...officeSale, sellerId: bossUid }));
+  await assertFails(bossDb.collection("office_sales").doc("sale_1").delete());
+
+  // Boss can create BOSS profile, CANNOT escalate to ADMIN
+  await assertSucceeds(
+    bossDb.collection("users").doc(bossUid).set({
+      userId: bossUid,
+      email: bossEmail,
+      displayName: "Jefe General",
+      role: "BOSS",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    bossDb.collection("users").doc(bossUid).update({ role: "ADMIN", updatedAt: new Date(Date.now() - 1000) })
+  );
+
+  // Rogue CANNOT read office_sales
+  await assertFails(rogueDb.collection("office_sales").get());
+
+  // Boss CAN create, update, and delete authorized_drivers
+  const bossCreatedDriver = {
+    email: "nuevo.dom@example.com",
+    displayName: "Luis Domiciliario",
+    phone: "3008887766",
+    vehicle: "Moto XYZ-789",
+    motoRentalCost: 15000,
+    active: true,
+    createdBy: bossUid,
+    createdAt: ts,
+    updatedAt: ts,
+  };
+  await assertSucceeds(bossDb.collection("authorized_drivers").doc("nuevo.dom@example.com").set(bossCreatedDriver));
+  await assertSucceeds(
+    bossDb.collection("authorized_drivers").doc("nuevo.dom@example.com").update({
+      motoRentalCost: 17000,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertSucceeds(bossDb.collection("authorized_drivers").doc("nuevo.dom@example.com").delete());
+
+  // Boss CAN create and price contract_companies
+  await assertSucceeds(
+    bossDb.collection("contract_companies").doc("corp_boss_1").set({
+      name: "Colegio Central",
+      address: "Calle 8 # 15-20",
+      phone: "3002223344",
+      deliveryFee: 2500,
+      botellonContractPrice: 4800,
+      active: true,
+      createdBy: bossUid,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bossDb.collection("contract_companies").doc("corp_boss_1").update({
+      deliveryFee: 3000,
+      botellonContractPrice: 5200,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+
+test("Contract companies readable by drivers; only authorized drivers/admin can log CONTRACT deliveries", async () => {
+  const adminDb = ctx(ADMIN_UID, ADMIN_EMAIL, true);
+  const driverDb = ctx(DRIVER_UID, DRIVER_EMAIL, true);
+  const clientDb = ctx(CLIENT_UID, CLIENT_EMAIL, true);
+  const ts = new Date(Date.now() - 5000);
+
+  await adminDb.collection("authorized_drivers").doc(DRIVER_EMAIL).set({
+    email: DRIVER_EMAIL,
+    displayName: "Carlos Ruiz",
+    active: true,
+    createdBy: ADMIN_UID,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+
+  // Admin creates contract company
+  await assertSucceeds(
+    adminDb.collection("contract_companies").doc("corp_1").set({
+      name: "Hotel Mirador",
+      address: "Av. Principal # 10-20",
+      phone: "3004445566",
+      deliveryFee: 2000,
+      botellonContractPrice: 5000,
+      active: true,
+      createdBy: ADMIN_UID,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Driver can read contract companies, client cannot
+  await assertSucceeds(driverDb.collection("contract_companies").get());
+  await assertFails(clientDb.collection("contract_companies").get());
+
+  // Client CANNOT create a CONTRACT order
+  await assertFails(
+    clientDb.collection("orders").doc("ord_cli_contract").set(
+      validOrder({
+        paymentMethod: "CONTRACT",
+        contractCompanyId: "corp_1",
+        contractCompanyName: "Hotel Mirador",
+        contractDeliveryFee: 2000,
+      })
+    )
+  );
+
+  // Authorized driver CAN create a delivered CONTRACT order (estimatedCost: 0)
+  await assertSucceeds(
+    driverDb.collection("orders").doc("ord_drv_contract").set({
+      customerId: DRIVER_UID,
+      customerName: "Hotel Mirador",
+      driverId: DRIVER_UID,
+      driverName: "Carlos Ruiz",
+      deliveryAddress: "Av. Principal # 10-20",
+      paymentMethod: "CONTRACT",
+      contractCompanyId: "corp_1",
+      contractCompanyName: "Hotel Mirador",
+      contractDeliveryFee: 2000,
+      status: "DELIVERED",
+      dayKey: "2026-12-25",
+      botellonQty: 3,
+      paca24Qty: 0,
+      bolsa6lQty: 0,
+      hielo3kgQty: 0,
+      botellonNuevoQty: 0,
+      valvulaQty: 0,
+      baseQty: 0,
+      totalItems: 3,
+      totalAmount: 15000,
+      estimatedCost: 0,
+      manualOrder: true,
+      createdAt: ts,
+      updatedAt: ts,
+      deliveredAt: ts,
+    })
+  );
+});

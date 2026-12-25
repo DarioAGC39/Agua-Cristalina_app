@@ -176,7 +176,7 @@ fun DriverSalesScreen(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = formatCop(summary.productCost),
+                                    text = formatCop(summary.totalToCompany),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -216,6 +216,31 @@ fun DriverSalesScreen(
                             }
                         }
                     }
+                    if (summary.contractOrdersCount > 0 || summary.contractDeliveryEarnings > 0L) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "(+) Domicilios de contrato (${summary.contractOrdersCount})",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                                Text(
+                                    text = "+${formatCop(summary.contractDeliveryEarnings)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                            }
+                        }
+                    }
                     if (summary.motoRentalCost > 0L) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -244,7 +269,11 @@ fun DriverSalesScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Total a entregar (productos + moto): ${formatCop(summary.totalToCompany)}",
+                                    text = if (summary.contractDeliveryEarnings > 0L) {
+                                        "Liquidación: productos + moto - contratos = ${formatCop(summary.totalToCompany)}"
+                                    } else {
+                                        "Total a entregar (productos + moto): ${formatCop(summary.totalToCompany)}"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -364,12 +393,16 @@ fun DriverSalesScreen(
                         Spacer(Modifier.width(8.dp))
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = formatCop(order.totalAmount),
+                                text = if (order.isContract) {
+                                    "+${formatCop(order.contractDeliveryFee)}"
+                                } else {
+                                    formatCop(order.totalAmount)
+                                },
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.tertiary,
+                                color = if (order.isContract) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
                             )
                             Text(
-                                text = "Efectivo",
+                                text = if (order.isContract) "Contrato · Dom." else "Efectivo",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -389,7 +422,7 @@ fun DriverSalesScreen(
 }
 
 @Composable
-private fun HeroMiniStat(
+internal fun HeroMiniStat(
     label: String,
     value: String,
     modifier: Modifier = Modifier,

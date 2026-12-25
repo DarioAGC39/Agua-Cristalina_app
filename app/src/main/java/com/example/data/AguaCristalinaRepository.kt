@@ -299,6 +299,10 @@ class AguaCristalinaRepository(
                 "valvulaCost" to pricing.valvulaCost.coerceIn(0L, 5_000_000L),
                 "baseRefPrice" to pricing.baseRefPrice.coerceIn(0L, 5_000_000L),
                 "baseCost" to pricing.baseCost.coerceIn(0L, 5_000_000L),
+                "officeBotellonPrice" to pricing.officeBotellonPrice.coerceIn(0L, 5_000_000L),
+                "officePaca24Price" to pricing.officePaca24Price.coerceIn(0L, 5_000_000L),
+                "officeBolsa6lPrice" to pricing.officeBolsa6lPrice.coerceIn(0L, 5_000_000L),
+                "officeHielo3kgPrice" to pricing.officeHielo3kgPrice.coerceIn(0L, 5_000_000L),
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp(),
             )

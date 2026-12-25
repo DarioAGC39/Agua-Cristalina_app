@@ -205,7 +205,14 @@ fun DriverEarningsScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     BalanceLine("(+) Total cobrado al cliente", formatCop(summary.grossSales), MaterialTheme.colorScheme.primary)
-                    BalanceLine("(-) Entregar a la empresa", "-${formatCop(summary.productCost)}", MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (summary.contractDeliveryEarnings > 0L || summary.contractOrdersCount > 0) {
+                        BalanceLine(
+                            "(+) Domicilios de contrato (${summary.contractOrdersCount})",
+                            "+${formatCop(summary.contractDeliveryEarnings)}",
+                            MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
+                    BalanceLine("(-) Costo productos (efectivo)", "-${formatCop(summary.productCost)}", MaterialTheme.colorScheme.onSurfaceVariant)
                     if (summary.motoRentalCost > 0L) {
                         BalanceLine(
                             "(-) Alquiler de moto (fijo)",
@@ -226,6 +233,13 @@ fun DriverEarningsScreen(
                         if (summary.netProfit >= 0L) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
                         bold = true,
                     )
+                    if (summary.contractOrdersCount > 0) {
+                        Text(
+                            text = "Agua de contratos descontada ($0). Liquidación final a la empresa: ${formatCop(summary.totalToCompany)}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

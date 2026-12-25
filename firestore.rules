@@ -63,13 +63,32 @@ service cloud.firestore {
       return isAdmin() || isAuthorizedDriver();
     }
 
+    function isBoss() {
+      return isSignedIn() && (
+        isAdmin() ||
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email is string &&
+         exists(/databases/$(database)/documents/authorized_bosses/$(request.auth.token.email.lower())) &&
+         get(/databases/$(database)/documents/authorized_bosses/$(request.auth.token.email.lower())).data.active == true)
+      );
+    }
+
     function isValidUserProfile(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
         (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-        data.role in ['CLIENT', 'DRIVER', 'ADMIN'] &&
+        data.role in ['CLIENT', 'DRIVER', 'ADMIN', 'BOSS'] &&
         (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
         (!('defaultAddress' in data) || (data.defaultAddress is string && data.defaultAddress.size() <= 160)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuthorizedBoss(data) {
+      return data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -99,7 +118,24 @@ service cloud.firestore {
         isValidPrice(data.botellonNuevoRefPrice) && isValidPrice(data.botellonNuevoCost) &&
         isValidPrice(data.valvulaRefPrice) && isValidPrice(data.valvulaCost) &&
         isValidPrice(data.baseRefPrice) && isValidPrice(data.baseCost) &&
+        (!('officeBotellonPrice' in data) || isValidPrice(data.officeBotellonPrice)) &&
+        (!('officePaca24Price' in data) || isValidPrice(data.officePaca24Price)) &&
+        (!('officeBolsa6lPrice' in data) || isValidPrice(data.officeBolsa6lPrice)) &&
+        (!('officeHielo3kgPrice' in data) || isValidPrice(data.officeHielo3kgPrice)) &&
         data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidContractCompany(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        isValidOptionalStr(data, 'address', 160) &&
+        isValidOptionalStr(data, 'phone', 24) &&
+        isValidOptionalStr(data, 'notes', 200) &&
+        isValidPrice(data.deliveryFee) &&
+        isValidPrice(data.botellonContractPrice) &&
+        data.active is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -141,6 +177,18 @@ service cloud.firestore {
         data.totalItems == (b1 + b2 + b3 + b4 + b5 + b6 + b7);
     }
 
+    function isValidOfficeSale(data) {
+      return data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
+        isValidOptionalStr(data, 'sellerName', 80) &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
+        isValidOptionalStr(data, 'notes', 200) &&
+        isValidDayKey(data.dayKey) &&
+        isValidOrderQuantities(data) &&
+        data.totalAmount is int && data.totalAmount >= 0 && data.totalAmount <= 50000000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
     function isValidOrder(data) {
       return data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
@@ -152,7 +200,10 @@ service cloud.firestore {
         isValidOptionalStr(data, 'notes', 200) &&
         (!('customerLat' in data) || data.customerLat == null || (data.customerLat is number && data.customerLat >= -90 && data.customerLat <= 90)) &&
         (!('customerLng' in data) || data.customerLng == null || (data.customerLng is number && data.customerLng >= -180 && data.customerLng <= 180)) &&
-        data.paymentMethod == 'CASH' &&
+        data.paymentMethod in ['CASH', 'CONTRACT'] &&
+        isValidOptionalStr(data, 'contractCompanyId', 128) &&
+        isValidOptionalStr(data, 'contractCompanyName', 100) &&
+        (!('contractDeliveryFee' in data) || data.contractDeliveryFee == null || isValidPrice(data.contractDeliveryFee)) &&
         data.status in ['PENDING', 'EN_ROUTE', 'DELIVERED', 'CANCELLED'] &&
         isValidDayKey(data.dayKey) &&
         isValidOrderQuantities(data) &&
@@ -195,17 +246,17 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // Authorized drivers allowlist: ONLY Admin creates, modifies, suspends, or deletes
+    // Authorized drivers allowlist: Boss (Jefe) and Admin manage drivers (create, modify, suspend, delete)
     match /authorized_drivers/{driverEmail} {
       allow get: if isSignedIn() && isValidEmailDocId(driverEmail) && (
-        isAdmin() ||
+        isBoss() ||
         (request.auth.token.email_verified == true &&
          request.auth.token.email is string &&
          request.auth.token.email.lower() == driverEmail)
       );
-      allow list: if isAdmin();
+      allow list: if isBoss();
 
-      allow create: if isAdmin() &&
+      allow create: if isBoss() &&
         isValidEmailDocId(driverEmail) &&
         incoming().email.lower() == driverEmail &&
         incoming().createdBy == request.auth.uid &&
@@ -224,7 +275,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         (
           (
-            isAdmin() &&
+            isBoss() &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'phone', 'vehicle', 'username',
               'passwordHash', 'passwordSalt', 'mustChangePassword', 'profileCompleted',
@@ -245,7 +296,7 @@ service cloud.firestore {
         ) &&
         isValidAuthorizedDriver(incoming());
 
-      allow delete: if isAdmin() && isValidEmailDocId(driverEmail);
+      allow delete: if isBoss() && isValidEmailDocId(driverEmail);
     }
 
     // Official company pricing: readable by any signed-in user, editable ONLY by Admin
@@ -268,6 +319,7 @@ service cloud.firestore {
           'bolsa6lPrice', 'bolsa6lCost', 'hielo3kgPrice', 'hielo3kgCost',
           'botellonNuevoRefPrice', 'botellonNuevoCost',
           'valvulaRefPrice', 'valvulaCost', 'baseRefPrice', 'baseCost',
+          'officeBotellonPrice', 'officePaca24Price', 'officeBolsa6lPrice', 'officeHielo3kgPrice',
           'updatedBy', 'createdAt', 'updatedAt'
         ]) &&
         isValidCompanyPricing(incoming());
@@ -282,15 +334,91 @@ service cloud.firestore {
           'bolsa6lPrice', 'bolsa6lCost', 'hielo3kgPrice', 'hielo3kgCost',
           'botellonNuevoRefPrice', 'botellonNuevoCost',
           'valvulaRefPrice', 'valvulaCost', 'baseRefPrice', 'baseCost',
+          'officeBotellonPrice', 'officePaca24Price', 'officeBolsa6lPrice', 'officeHielo3kgPrice',
           'updatedBy', 'updatedAt'
         ]);
 
       allow delete: if false;
     }
 
-    match /users/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    // Authorized Boss (Jefe) accounts: ONLY Admin manages; verified email owner can read own doc
+    match /authorized_bosses/{bossEmail} {
+      allow get: if isSignedIn() && isValidEmailDocId(bossEmail) && (
+        isAdmin() ||
+        (request.auth.token.email_verified == true &&
+         request.auth.token.email is string &&
+         request.auth.token.email.lower() == bossEmail)
+      );
       allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidEmailDocId(bossEmail) &&
+        incoming().email.lower() == bossEmail &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().keys().hasAll(['email', 'displayName', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['email', 'displayName', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidAuthorizedBoss(incoming());
+
+      allow update: if isAdmin() &&
+        isValidEmailDocId(bossEmail) &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'active', 'updatedAt']) &&
+        isValidAuthorizedBoss(incoming());
+
+      allow delete: if isAdmin() && isValidEmailDocId(bossEmail);
+    }
+
+    // Companies with corporate water contracts: readable by Drivers/Admin/Boss, managed by Admin/Boss
+    match /contract_companies/{companyId} {
+      allow get, list: if isDriverOrAdmin() || isBoss();
+
+      allow create: if (isAdmin() || isBoss()) &&
+        isValidId(companyId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().keys().hasAll(['name', 'deliveryFee', 'botellonContractPrice', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'address', 'phone', 'notes', 'deliveryFee', 'botellonContractPrice', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidContractCompany(incoming());
+
+      allow update: if (isAdmin() || isBoss()) &&
+        isValidId(companyId) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'phone', 'notes', 'deliveryFee', 'botellonContractPrice', 'active', 'updatedAt']) &&
+        isValidContractCompany(incoming());
+
+      allow delete: if isAdmin() || isBoss();
+    }
+
+    // Admin counter / office walk-in sales: Admin creates/deletes; Admin & Boss can read
+    match /office_sales/{saleId} {
+      allow get, list: if isBoss();
+
+      allow create: if isAdmin() &&
+        isValidId(saleId) &&
+        incoming().sellerId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'sellerId', 'customerName', 'dayKey',
+          'botellonQty', 'paca24Qty', 'bolsa6lQty', 'hielo3kgQty',
+          'botellonNuevoQty', 'valvulaQty', 'baseQty',
+          'totalItems', 'totalAmount', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'sellerId', 'sellerName', 'customerName', 'notes', 'dayKey',
+          'botellonQty', 'paca24Qty', 'bolsa6lQty', 'hielo3kgQty',
+          'botellonNuevoQty', 'valvulaQty', 'baseQty',
+          'totalItems', 'totalAmount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOfficeSale(incoming());
+
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(saleId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isBoss());
+      allow list: if isBoss();
 
       // Clients can ONLY self-register as CLIENT. DRIVER/ADMIN roles strictly require authorization.
       allow create: if isSignedIn() &&
@@ -303,10 +431,11 @@ service cloud.firestore {
         (
           incoming().role == 'CLIENT' ||
           (incoming().role == 'DRIVER' && isAuthorizedDriver()) ||
+          (incoming().role == 'BOSS' && isBoss()) ||
           (incoming().role == 'ADMIN' && isAdmin())
         );
 
-      // Users CANNOT escalate their own role to DRIVER or ADMIN.
+      // Users CANNOT escalate their own role to DRIVER, BOSS, or ADMIN.
       allow update: if isValidUserProfile(incoming()) &&
         isSignedIn() &&
         isValidId(userId) &&
@@ -318,6 +447,7 @@ service cloud.firestore {
           incoming().role == existing().role ||
           incoming().role == 'CLIENT' ||
           (incoming().role == 'DRIVER' && isAuthorizedDriver()) ||
+          (incoming().role == 'BOSS' && isBoss()) ||
           (incoming().role == 'ADMIN' && isAdmin())
         );
 
@@ -392,17 +522,17 @@ service cloud.firestore {
         (
           existing().customerId == request.auth.uid ||
           existing().driverId == request.auth.uid ||
-          isAdmin() ||
+          isBoss() ||
           (existing().status == 'PENDING' && isAuthorizedDriver())
         );
 
-      // Queries must filter by customerId == uid, driverId == uid, or status == 'PENDING' (no get() in list)
+      // Queries must filter by customerId == uid, driverId == uid, status == 'PENDING', or Boss/Admin
       allow list: if isSignedIn() &&
         (
           resource.data.customerId == request.auth.uid ||
           resource.data.driverId == request.auth.uid ||
           resource.data.status == 'PENDING' ||
-          isAdmin()
+          isBoss()
         );
 
       allow create: if isSignedIn() &&
@@ -415,7 +545,9 @@ service cloud.firestore {
         ]) &&
         incoming().keys().hasOnly([
           'customerId', 'customerName', 'driverId', 'driverName', 'driverPhone', 'deliveryAddress',
-          'customerPhone', 'notes', 'customerLat', 'customerLng', 'paymentMethod', 'status', 'dayKey',
+          'customerPhone', 'notes', 'customerLat', 'customerLng', 'paymentMethod',
+          'contractCompanyId', 'contractCompanyName', 'contractDeliveryFee',
+          'status', 'dayKey',
           'botellonQty', 'paca24Qty', 'bolsa6lQty', 'hielo3kgQty',
           'botellonNuevoQty', 'valvulaQty', 'baseQty',
           'totalItems', 'totalAmount', 'estimatedCost', 'manualOrder',
@@ -427,11 +559,13 @@ service cloud.firestore {
           (
             incoming().customerId == request.auth.uid &&
             incoming().manualOrder == false &&
+            incoming().paymentMethod == 'CASH' &&
             incoming().status == 'PENDING' &&
             !('driverId' in incoming()) &&
             !('driverName' in incoming()) &&
             !('driverPhone' in incoming()) &&
             !('deliveredAt' in incoming()) &&
+            !('contractCompanyId' in incoming()) &&
             isValidClientOrderPricing(incoming())
           ) ||
           // ONLY authorized driver or admin can log manual direct sales

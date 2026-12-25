@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.AlertDialog
@@ -363,6 +364,7 @@ fun ProfileSettingsSheet(
 
     val roleIcon = when (accountRole) {
         UserRole.ADMIN -> Icons.Outlined.AdminPanelSettings
+        UserRole.BOSS -> Icons.Outlined.WorkspacePremium
         UserRole.DRIVER -> Icons.Outlined.DeliveryDining
         UserRole.CLIENT -> Icons.Outlined.WaterDrop
     }
