@@ -322,6 +322,10 @@ class AguaCristalinaRepository(
         displayName: String,
         phone: String,
         vehicle: String,
+        username: String,
+        passwordHash: String?,
+        passwordSalt: String?,
+        mustChangePassword: Boolean?,
         active: Boolean,
         exists: Boolean,
     ): Result<Unit> {
@@ -336,15 +340,22 @@ class AguaCristalinaRepository(
             require(safeName.isNotBlank()) { "Ingresa el nombre del domiciliario." }
             val safePhone = phone.trim().take(24)
             val safeVehicle = vehicle.trim().take(60)
+            val safeUsername = username.trim().lowercase().take(32)
             val docRef = db.collection("authorized_drivers").document(normalizedEmail)
             if (exists) {
-                val payload = mapOf(
-                    "displayName" to safeName,
-                    "phone" to safePhone,
-                    "vehicle" to safeVehicle,
-                    "active" to active,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                )
+                val payload = buildMap<String, Any> {
+                    put("displayName", safeName)
+                    put("phone", safePhone)
+                    put("vehicle", safeVehicle)
+                    if (safeUsername.isNotBlank()) put("username", safeUsername)
+                    if (!passwordHash.isNullOrBlank() && !passwordSalt.isNullOrBlank()) {
+                        put("passwordHash", passwordHash)
+                        put("passwordSalt", passwordSalt)
+                        put("mustChangePassword", mustChangePassword ?: true)
+                    }
+                    put("active", active)
+                    put("updatedAt", FieldValue.serverTimestamp())
+                }
                 docRef.update(payload).await()
             } else {
                 val payload = buildMap<String, Any> {
@@ -352,6 +363,15 @@ class AguaCristalinaRepository(
                     put("displayName", safeName)
                     if (safePhone.isNotBlank()) put("phone", safePhone)
                     if (safeVehicle.isNotBlank()) put("vehicle", safeVehicle)
+                    if (safeUsername.isNotBlank()) put("username", safeUsername)
+                    if (!passwordHash.isNullOrBlank() && !passwordSalt.isNullOrBlank()) {
+                        put("passwordHash", passwordHash)
+                        put("passwordSalt", passwordSalt)
+                        put("mustChangePassword", mustChangePassword ?: true)
+                    } else {
+                        put("mustChangePassword", false)
+                    }
+                    put("profileCompleted", safePhone.length >= 7)
                     put("active", active)
                     put("createdBy", uid)
                     put("createdAt", FieldValue.serverTimestamp())
@@ -364,6 +384,68 @@ class AguaCristalinaRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, if (exists) OperationType.UPDATE else OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateDriverPassword(
+        driverUid: String,
+        driverEmail: String,
+        newHash: String,
+        newSalt: String,
+    ): Result<Unit> {
+        val normalizedEmail = driverEmail.trim().lowercase()
+        val path = "authorized_drivers/$normalizedEmail"
+        return try {
+            requireUserId(driverUid)
+            db.collection("authorized_drivers").document(normalizedEmail)
+                .update(
+                    mapOf(
+                        "passwordHash" to newHash,
+                        "passwordSalt" to newSalt,
+                        "mustChangePassword" to false,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun completeDriverProfile(
+        driverUid: String,
+        driverEmail: String,
+        fullName: String,
+        phone: String,
+    ): Result<Unit> {
+        val normalizedEmail = driverEmail.trim().lowercase()
+        val path = "authorized_drivers/$normalizedEmail"
+        return try {
+            requireUserId(driverUid)
+            val safeName = fullName.trim().take(80)
+            val safePhone = phone.trim().take(24)
+            require(safeName.length >= 3) { "Ingresa tu nombre completo." }
+            require(safePhone.length >= 7) { "Ingresa un número de celular / WhatsApp válido." }
+            db.collection("authorized_drivers").document(normalizedEmail)
+                .update(
+                    mapOf(
+                        "displayName" to safeName,
+                        "phone" to safePhone,
+                        "profileCompleted" to true,
+                        "updatedAt" to FieldValue.serverTimestamp(),
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -562,6 +644,7 @@ class AguaCristalinaRepository(
     suspend fun createManualDriverOrder(
         driverId: String,
         driverName: String,
+        driverPhone: String,
         customerName: String,
         deliveryAddress: String,
         customerPhone: String,
@@ -579,6 +662,7 @@ class AguaCristalinaRepository(
             val safeAddress = deliveryAddress.trim().take(160).ifBlank { "Venta directa" }
             val safeCustomer = customerName.trim().take(80).ifBlank { "Cliente directo" }
             val safeDriver = driverName.trim().take(80).ifBlank { "Domiciliario" }
+            val safeDriverPhone = driverPhone.trim().take(24)
             val safePhone = customerPhone.trim().take(24)
             val safeNotes = notes.trim().take(200)
             require(totalItems in 1..2000) { "Selecciona al menos un producto." }
@@ -592,6 +676,7 @@ class AguaCristalinaRepository(
                 put("customerName", safeCustomer)
                 put("driverId", uid)
                 put("driverName", safeDriver)
+                if (safeDriverPhone.isNotBlank()) put("driverPhone", safeDriverPhone)
                 put("deliveryAddress", safeAddress)
                 if (safePhone.isNotBlank()) put("customerPhone", safePhone)
                 if (safeNotes.isNotBlank()) put("notes", safeNotes)
@@ -623,21 +708,27 @@ class AguaCristalinaRepository(
         }
     }
 
-    suspend fun claimOrder(driverId: String, driverName: String, orderId: String): Result<Unit> {
+    suspend fun claimOrder(
+        driverId: String,
+        driverName: String,
+        driverPhone: String,
+        orderId: String,
+    ): Result<Unit> {
         val path = "orders/$orderId"
         return try {
             val uid = requireUserId(driverId)
             require(orderId.isNotBlank()) { "Pedido inválido." }
             val safeDriverName = driverName.trim().take(80).ifBlank { "Domiciliario" }
+            val safeDriverPhone = driverPhone.trim().take(24)
+            val payload = buildMap<String, Any> {
+                put("driverId", uid)
+                put("driverName", safeDriverName)
+                if (safeDriverPhone.isNotBlank()) put("driverPhone", safeDriverPhone)
+                put("status", OrderStatus.EN_ROUTE.name)
+                put("updatedAt", FieldValue.serverTimestamp())
+            }
             db.collection("orders").document(orderId)
-                .update(
-                    mapOf(
-                        "driverId" to uid,
-                        "driverName" to safeDriverName,
-                        "status" to OrderStatus.EN_ROUTE.name,
-                        "updatedAt" to FieldValue.serverTimestamp(),
-                    )
-                )
+                .update(payload)
                 .await()
             Result.success(Unit)
         } catch (e: CancellationException) {

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MyLocation
@@ -76,6 +77,7 @@ import com.example.data.WaterProduct
 import com.example.data.formatCop
 import com.example.data.formatDayLabel
 import com.example.data.formatTimeShort
+import com.example.util.AguaNotificationHelper
 import com.example.util.copyAddressToClipboard
 import com.example.util.dialCustomer
 import com.example.util.openInMapChooser
@@ -132,6 +134,7 @@ fun DriverOrdersScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
+                val driverWish = remember { AguaNotificationHelper.driverGoodWishOfMoment() }
                 Text(
                     text = "Pedidos y domicilios",
                     style = MaterialTheme.typography.headlineMedium,
@@ -142,6 +145,30 @@ fun DriverOrdersScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FavoriteBorder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = driverWish,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DriverOrderFilter.entries.forEach { filter ->

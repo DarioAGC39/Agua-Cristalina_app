@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -30,11 +31,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.DeliveryDining
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ShoppingBag
@@ -52,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,8 +82,11 @@ import com.example.data.WaterProduct
 import com.example.data.formatCop
 import com.example.data.formatDayLabel
 import com.example.data.formatTimeShort
+import com.example.util.AguaNotificationHelper
+import com.example.util.dialCustomer
 import com.example.util.fetchBestLastKnownLocation
 import com.example.util.hasLocationPermission
+import com.example.util.openWhatsAppDriver
 import com.example.util.shareOrderReceipt
 
 @Composable
@@ -99,13 +107,27 @@ fun ClientOrderScreen(
     ) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     var quantities by remember { mutableStateOf(OrderQuantities()) }
     var showCheckout by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !AguaNotificationHelper.canPostNotifications(context)
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val totalItems = quantities.totalItems
     val totalAmount = pricing.calculateTotal(quantities)
     val fixedProducts = remember { WaterProduct.entries.filter { !it.variablePrice } }
     val accessoryProducts = remember { WaterProduct.entries.filter { it.variablePrice } }
+    val goodWish = remember { AguaNotificationHelper.clientGoodWishOfMoment() }
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -122,6 +144,31 @@ fun ClientOrderScreen(
                 ClientHeroCard(
                     name = (profile?.displayName?.ifBlank { googleName } ?: googleName).substringBefore(' '),
                 )
+            }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FavoriteBorder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = goodWish,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
             item {
                 Text(
@@ -736,6 +783,7 @@ private fun ClientOrderHistoryCard(
     onCancel: () -> Unit,
     onShareReceipt: () -> Unit,
 ) {
+    val context = LocalContext.current
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -775,19 +823,69 @@ private fun ClientOrderHistoryCard(
                 )
             }
             if (order.driverName.isNotBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeliveryDining,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = "Domiciliario: ${order.driverName}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeliveryDining,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (order.parsedStatus == OrderStatus.EN_ROUTE) {
+                                        "Tu pedido va en camino con:"
+                                    } else {
+                                        "Entregado por:"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = order.driverName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (order.driverPhone.isNotBlank()) {
+                                    Text(
+                                        text = "Cel / WhatsApp: ${order.driverPhone}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                        if (order.driverPhone.isNotBlank()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { dialCustomer(context, order.driverPhone) },
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("call_driver_${order.id}"),
+                                ) {
+                                    Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Llamar")
+                                }
+                                OutlinedButton(
+                                    onClick = { openWhatsAppDriver(context, order) },
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("whatsapp_driver_${order.id}"),
+                                ) {
+                                    Icon(Icons.Outlined.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("WhatsApp")
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Row(

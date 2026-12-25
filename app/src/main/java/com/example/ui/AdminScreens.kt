@@ -80,6 +80,8 @@ fun AdminDriversScreen(
         displayName: String,
         phone: String,
         vehicle: String,
+        username: String,
+        initialPassword: String,
         active: Boolean,
         exists: Boolean,
         onDone: () -> Unit,
@@ -217,8 +219,8 @@ fun AdminDriversScreen(
                 showCreateSheet = false
                 editingDriver = null
             },
-            onSave = { email, name, phone, vehicle, active ->
-                onSaveDriver(email, name, phone, vehicle, active, current != null) {
+            onSave = { email, name, phone, vehicle, username, initialPassword, active ->
+                onSaveDriver(email, name, phone, vehicle, username, initialPassword, active, current != null) {
                     showCreateSheet = false
                     editingDriver = null
                 }
@@ -286,6 +288,7 @@ private fun AuthorizedDriverCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     val meta = listOfNotNull(
+                        driver.username.takeIf { it.isNotBlank() }?.let { "@$it" },
                         driver.phone.takeIf { it.isNotBlank() },
                         driver.vehicle.takeIf { it.isNotBlank() },
                     ).joinToString(" · ")
@@ -307,24 +310,51 @@ private fun AuthorizedDriverCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = if (driver.active) {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.errorContainer
-                    },
-                ) {
-                    Text(
-                        text = if (driver.active) "Activo" else "Suspendido",
-                        style = MaterialTheme.typography.labelSmall,
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
                         color = if (driver.active) {
-                            MaterialTheme.colorScheme.onTertiaryContainer
+                            MaterialTheme.colorScheme.tertiaryContainer
                         } else {
-                            MaterialTheme.colorScheme.onErrorContainer
+                            MaterialTheme.colorScheme.errorContainer
                         },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
+                    ) {
+                        Text(
+                            text = if (driver.active) "Activo" else "Suspendido",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (driver.active) {
+                                MaterialTheme.colorScheme.onTertiaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onErrorContainer
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (driver.mustChangePassword) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Text(
+                                text = "Clave temporal",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    } else if (driver.needsProfileCompletion) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = "Falta perfil",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
                 }
                 Row {
                     IconButton(onClick = onEdit) {
@@ -353,11 +383,21 @@ private fun AddEditDriverSheet(
     existing: AuthorizedDriver?,
     isBusy: Boolean,
     onDismiss: () -> Unit,
-    onSave: (email: String, name: String, phone: String, vehicle: String, active: Boolean) -> Unit,
+    onSave: (
+        email: String,
+        name: String,
+        phone: String,
+        vehicle: String,
+        username: String,
+        initialPassword: String,
+        active: Boolean,
+    ) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var email by remember { mutableStateOf(existing?.email.orEmpty()) }
     var name by remember { mutableStateOf(existing?.displayName.orEmpty()) }
+    var username by remember { mutableStateOf(existing?.username.orEmpty()) }
+    var initialPassword by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf(existing?.phone.orEmpty()) }
     var vehicle by remember { mutableStateOf(existing?.vehicle.orEmpty()) }
     var active by remember { mutableStateOf(existing?.active ?: true) }
@@ -373,11 +413,11 @@ private fun AddEditDriverSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = if (existing == null) "Autorizar domiciliario" else "Editar domiciliario",
+                text = if (existing == null) "Crear cuenta de domiciliario" else "Editar domiciliario",
                 style = MaterialTheme.typography.headlineSmall,
             )
             Text(
-                text = "El domiciliario deberá iniciar sesión con exactamente este correo de Google.",
+                text = "Asigna usuario y contraseña temporal. En su primer ingreso deberá cambiar la contraseña y completar su nombre completo y WhatsApp.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -397,11 +437,41 @@ private fun AddEditDriverSheet(
                     if (it.length <= 160) email = it.trim()
                     error = null
                 },
-                label = { Text("Correo Google *") },
+                label = { Text("Correo Google autorizado *") },
                 placeholder = { Text("ejemplo@gmail.com") },
                 enabled = existing == null,
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("driver_email_input"),
+            )
+            OutlinedTextField(
+                value = username,
+                onValueChange = {
+                    if (it.length <= 32) username = it.trim().lowercase()
+                    error = null
+                },
+                label = { Text("Usuario *") },
+                placeholder = { Text("Ej: carlos.ruta") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("driver_username_input"),
+            )
+            OutlinedTextField(
+                value = initialPassword,
+                onValueChange = {
+                    if (it.length <= 64) initialPassword = it
+                    error = null
+                },
+                label = {
+                    Text(
+                        if (existing == null) {
+                            "Contraseña temporal * (mín. 6)"
+                        } else {
+                            "Nueva contraseña temporal (opcional)"
+                        }
+                    )
+                },
+                placeholder = { Text("El domiciliario la cambiará al entrar") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("driver_password_input"),
             )
             OutlinedTextField(
                 value = phone,
@@ -436,17 +506,24 @@ private fun AddEditDriverSheet(
                 onClick = {
                     val cleanEmail = email.trim().lowercase()
                     val cleanName = name.trim()
+                    val cleanUser = username.trim().lowercase()
+                    val cleanPass = initialPassword.trim()
                     when {
                         cleanName.isBlank() -> error = "Ingresa el nombre del domiciliario."
                         !cleanEmail.contains("@") || cleanEmail.length < 5 ->
                             error = "Ingresa un correo Google válido."
-                        else -> onSave(cleanEmail, cleanName, phone.trim(), vehicle.trim(), active)
+                        cleanUser.length < 3 -> error = "Ingresa un usuario de al menos 3 caracteres."
+                        existing == null && cleanPass.length < 6 ->
+                            error = "Asigna una contraseña temporal de al menos 6 caracteres."
+                        existing != null && cleanPass.isNotEmpty() && cleanPass.length < 6 ->
+                            error = "La nueva contraseña debe tener al menos 6 caracteres."
+                        else -> onSave(cleanEmail, cleanName, phone.trim(), vehicle.trim(), cleanUser, cleanPass, active)
                     }
                 },
                 enabled = !isBusy,
                 modifier = Modifier.fillMaxWidth().height(50.dp).testTag("save_driver_button"),
             ) {
-                Text(if (existing == null) "Autorizar acceso" else "Guardar cambios")
+                Text(if (existing == null) "Crear cuenta y autorizar" else "Guardar cambios")
             }
             TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Text("Cancelar")

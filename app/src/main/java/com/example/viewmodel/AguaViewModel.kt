@@ -20,6 +20,7 @@ import com.example.data.WaterOrder
 import com.example.data.shiftDayKey
 import com.example.data.toFriendlySpanishError
 import com.example.data.todayDayKey
+import com.example.util.PasswordUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -140,6 +141,9 @@ class AguaViewModel(
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _driverSessionUnlocked = MutableStateFlow(isAdminAccount)
+    val driverSessionUnlocked: StateFlow<Boolean> = _driverSessionUnlocked.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 1)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
@@ -310,11 +314,16 @@ class AguaViewModel(
         displayName: String,
         phone: String,
         vehicle: String,
+        username: String,
+        initialPassword: String,
         active: Boolean,
         exists: Boolean,
         onDone: () -> Unit = {},
     ) {
         if (!isAdminAccount) return
+        val trimmedPassword = initialPassword.trim()
+        val salt = if (trimmedPassword.isNotBlank()) PasswordUtils.generateSaltHex() else null
+        val hash = if (salt != null) PasswordUtils.hashPassword(trimmedPassword, salt) else null
         launchAction(
             successMsg = if (exists) "Domiciliario actualizado" else "Domiciliario autorizado",
             errorFallback = "No se pudo guardar el domiciliario.",
@@ -326,9 +335,74 @@ class AguaViewModel(
                 displayName = displayName,
                 phone = phone,
                 vehicle = vehicle,
+                username = username,
+                passwordHash = hash,
+                passwordSalt = salt,
+                mustChangePassword = if (hash != null) true else null,
                 active = active,
                 exists = exists,
             )
+        }
+    }
+
+    fun unlockDriverWithCredentials(username: String, password: String): String? {
+        val driver = (authorizedDriverState.value as? UiState.Success)?.data
+            ?: return "Tu cuenta no está registrada como domiciliario autorizado."
+        if (!driver.active) {
+            return "Tu cuenta de domiciliario está suspendida. Habla con el administrador."
+        }
+        val cleanUser = username.trim().lowercase()
+        val expectedUser = driver.username.trim().lowercase()
+        if (cleanUser.isBlank() || password.isBlank()) {
+            return "Ingresa tu usuario y contraseña."
+        }
+        if (expectedUser.isNotBlank() && cleanUser != expectedUser) {
+            return "Usuario incorrecto para esta cuenta."
+        }
+        if (!PasswordUtils.verifyPassword(password, driver.passwordSalt, driver.passwordHash)) {
+            return "Contraseña incorrecta. Verifica con el administrador."
+        }
+        _driverSessionUnlocked.value = true
+        return null
+    }
+
+    fun changeDriverPassword(newPassword: String, onDone: () -> Unit = {}) {
+        val trimmed = newPassword.trim()
+        val salt = PasswordUtils.generateSaltHex()
+        val hash = PasswordUtils.hashPassword(trimmed, salt)
+        launchAction(
+            successMsg = "Contraseña actualizada con éxito",
+            errorFallback = "No se pudo actualizar la contraseña.",
+            onSuccess = {
+                _driverSessionUnlocked.value = true
+                onDone()
+            },
+        ) {
+            repository.updateDriverPassword(currentUserId, googleEmail, hash, salt)
+        }
+    }
+
+    fun completeDriverProfile(fullName: String, phone: String, onDone: () -> Unit = {}) {
+        val existingProfile = (userProfileState.value as? UiState.Success)?.data
+        launchAction(
+            successMsg = "¡Perfil completado! Muchos éxitos en tu ruta.",
+            errorFallback = "No se pudo guardar tus datos.",
+            onSuccess = onDone,
+        ) {
+            val driverResult = repository.completeDriverProfile(currentUserId, googleEmail, fullName, phone)
+            if (driverResult.isSuccess) {
+                repository.saveUserProfile(
+                    userId = currentUserId,
+                    email = googleEmail,
+                    displayName = fullName,
+                    role = UserRole.DRIVER,
+                    phone = phone,
+                    defaultAddress = existingProfile?.defaultAddress.orEmpty(),
+                    exists = existingProfile != null,
+                )
+            } else {
+                driverResult
+            }
         }
     }
 
@@ -441,7 +515,12 @@ class AguaViewModel(
         onSuccess: () -> Unit,
     ) {
         val profile = (userProfileState.value as? UiState.Success)?.data
-        val driverName = profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        val driverAuth = (authorizedDriverState.value as? UiState.Success)?.data
+        val driverName = driverAuth?.displayName?.ifBlank {
+            profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        } ?: profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        val driverPhone = driverAuth?.phone?.ifBlank { profile?.phone.orEmpty() }
+            ?: profile?.phone.orEmpty()
         val company = (companyPricingState.value as? UiState.Success)?.data ?: CompanyPricing()
         val accessories = (accessoryPricingState.value as? UiState.Success)?.data ?: DriverAccessoryPricing(userId = currentUserId)
         val computedTotal = company.calculateTotal(quantities, accessories)
@@ -455,6 +534,7 @@ class AguaViewModel(
             repository.createManualDriverOrder(
                 driverId = currentUserId,
                 driverName = driverName,
+                driverPhone = driverPhone,
                 customerName = customerName,
                 deliveryAddress = deliveryAddress,
                 customerPhone = customerPhone,
@@ -470,12 +550,17 @@ class AguaViewModel(
 
     fun claimOrder(orderId: String) {
         val profile = (userProfileState.value as? UiState.Success)?.data
-        val driverName = profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        val driverAuth = (authorizedDriverState.value as? UiState.Success)?.data
+        val driverName = driverAuth?.displayName?.ifBlank {
+            profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        } ?: profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        val driverPhone = driverAuth?.phone?.ifBlank { profile?.phone.orEmpty() }
+            ?: profile?.phone.orEmpty()
         launchAction(
-            successMsg = "Pedido asignado a ti",
+            successMsg = "Pedido asignado a ti · Cliente notificado",
             errorFallback = "Este pedido ya no está disponible.",
         ) {
-            repository.claimOrder(currentUserId, driverName, orderId)
+            repository.claimOrder(currentUserId, driverName, driverPhone, orderId)
         }
     }
 

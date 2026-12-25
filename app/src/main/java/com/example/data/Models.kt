@@ -182,11 +182,22 @@ data class AuthorizedDriver(
     val displayName: String = "",
     val phone: String = "",
     val vehicle: String = "",
+    val username: String = "",
+    val passwordHash: String = "",
+    val passwordSalt: String = "",
+    val mustChangePassword: Boolean = false,
+    val profileCompleted: Boolean = true,
     val active: Boolean = true,
     val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
-)
+) {
+    val hasPasswordConfigured: Boolean
+        get() = passwordHash.isNotBlank() && passwordSalt.isNotBlank()
+
+    val needsProfileCompletion: Boolean
+        get() = !profileCompleted || displayName.trim().length < 3 || phone.trim().length < 7
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -305,6 +316,7 @@ data class WaterOrder(
     val customerName: String = "",
     val driverId: String = "",
     val driverName: String = "",
+    val driverPhone: String = "",
     val deliveryAddress: String = "",
     val customerPhone: String = "",
     val notes: String = "",

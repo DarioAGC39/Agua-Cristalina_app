@@ -79,6 +79,11 @@ service cloud.firestore {
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
         (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
         (!('vehicle' in data) || (data.vehicle is string && data.vehicle.size() <= 60)) &&
+        (!('username' in data) || (data.username is string && data.username.size() <= 32)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 128)) &&
+        (!('passwordSalt' in data) || (data.passwordSalt is string && data.passwordSalt.size() <= 64)) &&
+        (!('mustChangePassword' in data) || data.mustChangePassword is bool) &&
+        (!('profileCompleted' in data) || data.profileCompleted is bool) &&
         data.active is bool &&
         data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
         isValidTimestamp(data.createdAt) &&
@@ -122,6 +127,7 @@ service cloud.firestore {
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
         (!('driverId' in data) || (data.driverId is string && data.driverId.size() >= 1 && data.driverId.size() <= 128)) &&
         (!('driverName' in data) || (data.driverName is string && data.driverName.size() <= 80)) &&
+        (!('driverPhone' in data) || (data.driverPhone is string && data.driverPhone.size() <= 24)) &&
         data.deliveryAddress is string && data.deliveryAddress.size() >= 3 && data.deliveryAddress.size() <= 160 &&
         (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 24)) &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 200)) &&
@@ -172,16 +178,40 @@ service cloud.firestore {
         incoming().email.lower() == driverEmail &&
         incoming().createdBy == request.auth.uid &&
         incoming().keys().hasAll(['email', 'displayName', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['email', 'displayName', 'phone', 'vehicle', 'active', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'email', 'displayName', 'phone', 'vehicle',
+          'username', 'passwordHash', 'passwordSalt', 'mustChangePassword', 'profileCompleted',
+          'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
         isValidAuthorizedDriver(incoming());
 
-      allow update: if isValidAuthorizedDriver(incoming()) &&
-        isAdmin() &&
+      allow update: if isSignedIn() &&
         isValidEmailDocId(driverEmail) &&
         incoming().email == existing().email &&
         incoming().createdBy == existing().createdBy &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'vehicle', 'active', 'updatedAt']);
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'vehicle', 'username',
+              'passwordHash', 'passwordSalt', 'mustChangePassword', 'profileCompleted',
+              'active', 'updatedAt'
+            ])
+          ) ||
+          (
+            request.auth.token.email_verified == true &&
+            request.auth.token.email is string &&
+            request.auth.token.email.lower() == driverEmail &&
+            existing().active == true &&
+            incoming().active == existing().active &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'passwordHash', 'passwordSalt',
+              'mustChangePassword', 'profileCompleted', 'updatedAt'
+            ])
+          )
+        ) &&
+        isValidAuthorizedDriver(incoming());
 
       allow delete: if isAdmin() && isValidEmailDocId(driverEmail);
     }
@@ -352,7 +382,7 @@ service cloud.firestore {
           'totalItems', 'totalAmount', 'manualOrder', 'createdAt', 'updatedAt'
         ]) &&
         incoming().keys().hasOnly([
-          'customerId', 'customerName', 'driverId', 'driverName', 'deliveryAddress',
+          'customerId', 'customerName', 'driverId', 'driverName', 'driverPhone', 'deliveryAddress',
           'customerPhone', 'notes', 'customerLat', 'customerLng', 'paymentMethod', 'status', 'dayKey',
           'botellonQty', 'paca24Qty', 'bolsa6lQty', 'hielo3kgQty',
           'botellonNuevoQty', 'valvulaQty', 'baseQty',
@@ -368,6 +398,7 @@ service cloud.firestore {
             incoming().status == 'PENDING' &&
             !('driverId' in incoming()) &&
             !('driverName' in incoming()) &&
+            !('driverPhone' in incoming()) &&
             !('deliveredAt' in incoming())
           ) ||
           // ONLY authorized driver or admin can log manual direct sales
@@ -404,7 +435,7 @@ service cloud.firestore {
                 !('driverId' in existing()) &&
                 incoming().driverId == request.auth.uid &&
                 incoming().status == 'EN_ROUTE' &&
-                incoming().diff(existing()).affectedKeys().hasOnly(['driverId', 'driverName', 'status', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['driverId', 'driverName', 'driverPhone', 'status', 'updatedAt'])
               ) ||
               // Assigned driver marks order as delivered (can adjust final totalAmount/estimatedCost for custom-priced accessories)
               (

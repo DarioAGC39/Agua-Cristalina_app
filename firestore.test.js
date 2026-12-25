@@ -212,11 +212,12 @@ test("Only authorized driver can claim/deliver orders; cash-only enforced", asyn
     })
   );
 
-  // Authorized driver CAN claim & deliver (updating custom accessory totalAmount/estimatedCost)
+  // Authorized driver CAN claim (with driverPhone) & deliver (updating custom accessory totalAmount/estimatedCost)
   await assertSucceeds(
     driverDb.collection("orders").doc("ord_1").update({
       driverId: DRIVER_UID,
       driverName: "Carlos Ruiz",
+      driverPhone: "3009998877",
       status: "EN_ROUTE",
       updatedAt: new Date(Date.now() - 2000),
     })
@@ -277,3 +278,74 @@ test("Authorized driver custom accessory pricing settings work; rogue user block
     })
   );
 });
+
+test("Driver can update own passwordHash and profile, but cannot alter active/username or other drivers", async () => {
+  const adminDb = ctx(ADMIN_UID, ADMIN_EMAIL, true);
+  const driverDb = ctx(DRIVER_UID, DRIVER_EMAIL, true);
+  const clientDb = ctx(CLIENT_UID, CLIENT_EMAIL, true);
+  const ts = new Date(Date.now() - 5000);
+
+  await assertSucceeds(
+    adminDb.collection("authorized_drivers").doc(DRIVER_EMAIL).set({
+      email: DRIVER_EMAIL,
+      displayName: "Carlos",
+      username: "carlos.ruta",
+      passwordHash: "a".repeat(64),
+      passwordSalt: "b".repeat(32),
+      mustChangePassword: true,
+      profileCompleted: false,
+      active: true,
+      createdBy: ADMIN_UID,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Driver can update own password hash & mustChangePassword
+  await assertSucceeds(
+    driverDb.collection("authorized_drivers").doc(DRIVER_EMAIL).update({
+      passwordHash: "c".repeat(64),
+      passwordSalt: "d".repeat(32),
+      mustChangePassword: false,
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Driver can complete own displayName, phone & profileCompleted
+  await assertSucceeds(
+    driverDb.collection("authorized_drivers").doc(DRIVER_EMAIL).update({
+      displayName: "Carlos Andrés Ruiz",
+      phone: "3005556677",
+      profileCompleted: true,
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  // Driver CANNOT change username or active flag
+  await assertFails(
+    driverDb.collection("authorized_drivers").doc(DRIVER_EMAIL).update({
+      username: "admin.fake",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    driverDb.collection("authorized_drivers").doc(DRIVER_EMAIL).update({
+      active: false,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Client CANNOT create PENDING order with forged driverPhone
+  await assertFails(
+    clientDb.collection("orders").doc("ord_forged").set(validOrder({ driverPhone: "3001112233" }))
+  );
+
+  // Client CANNOT modify driver's authorized_drivers doc
+  await assertFails(
+    clientDb.collection("authorized_drivers").doc(DRIVER_EMAIL).update({
+      phone: "3110000000",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+});
+

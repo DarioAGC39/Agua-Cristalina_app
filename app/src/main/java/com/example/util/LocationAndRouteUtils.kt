@@ -111,6 +111,24 @@ fun openWhatsAppCustomer(context: Context, order: WaterOrder) {
     }
 }
 
+fun openWhatsAppDriver(context: Context, order: WaterOrder) {
+    val digits = order.driverPhone.filter { it.isDigit() }
+    if (digits.isBlank()) return
+    val intlDigits = when {
+        digits.length == 10 && digits.startsWith("3") -> "57$digits"
+        else -> digits
+    }
+    val driverName = order.driverName.ifBlank { "domiciliario" }
+    val msg = "¡Hola $driverName! Te escribo sobre mi pedido de Agua Cristalina hacia ${order.deliveryAddress}."
+    val uri = Uri.parse("https://wa.me/$intlDigits?text=${Uri.encode(msg)}")
+    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    if (runCatching { context.startActivity(intent) }.isFailure) {
+        Toast.makeText(context, "No se pudo abrir WhatsApp.", Toast.LENGTH_SHORT).show()
+    }
+}
+
 fun copyAddressToClipboard(context: Context, address: String) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     cm.setPrimaryClip(ClipData.newPlainText("Dirección de entrega", address))
@@ -129,7 +147,8 @@ fun shareOrderReceipt(context: Context, order: WaterOrder) {
             appendLine("Dirección: ${order.deliveryAddress}")
         }
         if (order.driverName.isNotBlank()) {
-            appendLine("Domiciliario: ${order.driverName}")
+            val phoneSuffix = if (order.driverPhone.isNotBlank()) " (${order.driverPhone})" else ""
+            appendLine("Domiciliario: ${order.driverName}$phoneSuffix")
         }
         appendLine("--------------------------------")
         appendLine("Detalle: ${order.itemsSummary()}")

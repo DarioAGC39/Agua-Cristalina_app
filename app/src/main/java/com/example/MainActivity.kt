@@ -77,6 +77,7 @@ import com.example.auth.signOut
 import com.example.data.AguaCristalinaRepository
 import com.example.data.CompanyPricing
 import com.example.data.DriverAccessoryPricing
+import com.example.data.OrderStatus
 import com.example.data.UiState
 import com.example.data.UserRole
 import com.example.ui.AdminDriversScreen
@@ -86,12 +87,16 @@ import com.example.ui.AuthScreen
 import com.example.ui.ClientOnboardingScreen
 import com.example.ui.ClientOrderScreen
 import com.example.ui.ClientOrdersHistoryScreen
+import com.example.ui.DriverChangePasswordScreen
+import com.example.ui.DriverCredentialLoginScreen
 import com.example.ui.DriverEarningsScreen
 import com.example.ui.DriverOrdersScreen
+import com.example.ui.DriverProfileOnboardingScreen
 import com.example.ui.DriverSalesScreen
 import com.example.ui.ProfileSettingsSheet
 import com.example.ui.UpdateAvailableDialog
 import com.example.ui.theme.AguaCristalinaTheme
+import com.example.util.AguaNotificationHelper
 import com.example.util.AppUpdateInfo
 import com.example.util.UpdateCheckResult
 import com.example.util.checkGitHubForUpdate
@@ -157,8 +162,9 @@ private fun AguaCristalinaRoot() {
     var isCheckingUpdates by remember { mutableStateOf(false) }
     var updateStatusMessage by remember { mutableStateOf<String?>(null) }
 
-    // Silent automatic check once per app launch against GitHub Releases (100% free)
+    // Schedule friendly rotating reminders (Duolingo-style) & check GitHub Releases once per launch
     LaunchedEffect(Unit) {
+        AguaNotificationHelper.scheduleDailyFriendlyReminders(context)
         when (val result = checkGitHubForUpdate()) {
             is UpdateCheckResult.UpdateAvailable -> availableUpdate = result.info
             else -> Unit
@@ -266,6 +272,7 @@ private fun AuthenticatedApp(
     val profileState by viewModel.userProfileState.collectAsStateWithLifecycle()
     val authorizedDriverState by viewModel.authorizedDriverState.collectAsStateWithLifecycle()
     val isAuthorizedDriver by viewModel.isAuthorizedDriver.collectAsStateWithLifecycle()
+    val driverSessionUnlocked by viewModel.driverSessionUnlocked.collectAsStateWithLifecycle()
     val adminWorkspaceMode by viewModel.adminWorkspaceMode.collectAsStateWithLifecycle()
     val companyPricingState by viewModel.companyPricingState.collectAsStateWithLifecycle()
     val selectedDayKey by viewModel.selectedDayKey.collectAsStateWithLifecycle()
@@ -300,23 +307,76 @@ private fun AuthenticatedApp(
         }
         pState is UiState.Success -> {
             val profile = pState.data
+            val driverAuth = (authorizedDriverState as? UiState.Success)?.data
             val accountRole = when {
                 viewModel.isAdminAccount -> UserRole.ADMIN
                 isAuthorizedDriver -> UserRole.DRIVER
                 else -> UserRole.CLIENT
             }
 
-            // Authorized Drivers and Admin auto-enter their workspace without Client onboarding
-            if (profile == null && accountRole == UserRole.CLIENT) {
-                ClientOnboardingScreen(
-                    displayName = googleDisplayName,
-                    email = googleEmail,
-                    isBusy = isBusy,
-                    onCreateClientAccount = { fullName, phone, address ->
-                        viewModel.saveInitialClientProfile(fullName, phone, address)
-                    },
-                )
-            } else {
+            // Detect PENDING -> EN_ROUTE transitions so client receives real notification when accepted
+            if (accountRole == UserRole.CLIENT) {
+                val clientOrdersUi by viewModel.customerOrdersState.collectAsStateWithLifecycle()
+                val seenStatuses = remember { mutableMapOf<String, OrderStatus>() }
+                LaunchedEffect(clientOrdersUi) {
+                    val orders = (clientOrdersUi as? UiState.Success)?.data ?: return@LaunchedEffect
+                    for (order in orders) {
+                        val previous = seenStatuses[order.id]
+                        if (previous == OrderStatus.PENDING && order.parsedStatus == OrderStatus.EN_ROUTE) {
+                            AguaNotificationHelper.notifyOrderAccepted(context, order)
+                        }
+                        seenStatuses[order.id] = order.parsedStatus
+                    }
+                }
+            }
+
+            when {
+                // Step 1: Authorized driver with configured password must unlock with username + password
+                accountRole == UserRole.DRIVER && driverAuth != null &&
+                    driverAuth.hasPasswordConfigured && !driverSessionUnlocked -> {
+                    DriverCredentialLoginScreen(
+                        expectedUsername = driverAuth.username,
+                        googleEmail = googleEmail,
+                        onSubmitCredentials = { user, pass ->
+                            viewModel.unlockDriverWithCredentials(user, pass)
+                        },
+                        onSignOut = { signOut(credentialManager, scope) },
+                    )
+                }
+                // Step 2: First login forces password change
+                accountRole == UserRole.DRIVER && driverAuth != null && driverAuth.mustChangePassword -> {
+                    DriverChangePasswordScreen(
+                        username = driverAuth.username,
+                        isBusy = isBusy,
+                        onChangePassword = { newPass ->
+                            viewModel.changeDriverPassword(newPass)
+                        },
+                        onSignOut = { signOut(credentialManager, scope) },
+                    )
+                }
+                // Step 3: Prompt driver to register full name & phone/WhatsApp visible to clients
+                accountRole == UserRole.DRIVER && driverAuth != null && driverAuth.needsProfileCompletion -> {
+                    DriverProfileOnboardingScreen(
+                        initialName = driverAuth.displayName.ifBlank { googleDisplayName },
+                        initialPhone = driverAuth.phone,
+                        isBusy = isBusy,
+                        onSaveProfile = { fullName, phone ->
+                            viewModel.completeDriverProfile(fullName, phone)
+                        },
+                    )
+                }
+                // Clients complete onboarding once
+                profile == null && accountRole == UserRole.CLIENT -> {
+                    ClientOnboardingScreen(
+                        displayName = googleDisplayName,
+                        email = googleEmail,
+                        isBusy = isBusy,
+                        onCreateClientAccount = { fullName, phone, address ->
+                            viewModel.saveInitialClientProfile(fullName, phone, address)
+                        },
+                    )
+                }
+                else -> {
                 val activeWorkspace = if (viewModel.isAdminAccount) adminWorkspaceMode else accountRole
                 val companyPricing = (companyPricingState as? UiState.Success)?.data ?: CompanyPricing()
 
@@ -680,6 +740,7 @@ private fun AuthenticatedApp(
                             signOut(credentialManager, scope)
                         },
                     )
+                }
                 }
             }
         }
