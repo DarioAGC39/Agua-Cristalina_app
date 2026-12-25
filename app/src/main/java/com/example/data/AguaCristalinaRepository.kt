@@ -724,6 +724,7 @@ class AguaCristalinaRepository(
             require(orderId.isNotBlank()) { "Pedido inválido." }
             val safeDriverName = driverName.trim().take(80).ifBlank { "Domiciliario" }
             val safeDriverPhone = driverPhone.trim().take(24)
+            val docRef = db.collection("orders").document(orderId)
             val payload = buildMap<String, Any> {
                 put("driverId", uid)
                 put("driverName", safeDriverName)
@@ -731,16 +732,66 @@ class AguaCristalinaRepository(
                 put("status", OrderStatus.EN_ROUTE.name)
                 put("updatedAt", FieldValue.serverTimestamp())
             }
-            db.collection("orders").document(orderId)
-                .update(payload)
-                .await()
+            db.runTransaction { tx ->
+                val snapshot = tx.get(docRef)
+                if (!snapshot.exists()) {
+                    throw IllegalStateException("Este pedido ya no existe.")
+                }
+                val currentStatus = snapshot.getString("status").orEmpty()
+                val existingDriverId = snapshot.getString("driverId").orEmpty()
+                if (currentStatus != OrderStatus.PENDING.name) {
+                    throw IllegalStateException("Otro domiciliario ya tomó o canceló este pedido.")
+                }
+                if (existingDriverId.isNotBlank()) {
+                    throw IllegalStateException("Este pedido ya está asignado a otro domiciliario.")
+                }
+                tx.update(docRef, payload)
+                null
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
+        } catch (e: IllegalStateException) {
+            Result.failure(e)
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
+    }
+
+    suspend fun claimOrders(
+        driverId: String,
+        driverName: String,
+        driverPhone: String,
+        orderIds: List<String>,
+    ): BatchClaimResult {
+        val uniqueIds = orderIds.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (uniqueIds.isEmpty()) {
+            return BatchClaimResult(emptyList(), 0, "Selecciona al menos un pedido.")
+        }
+        val claimed = mutableListOf<String>()
+        var skipped = 0
+        var firstError: String? = null
+        for (orderId in uniqueIds) {
+            val result = claimOrder(driverId, driverName, driverPhone, orderId)
+            result.onSuccess {
+                claimed.add(orderId)
+            }.onFailure { error ->
+                skipped++
+                if (firstError == null) {
+                    firstError = if (error is IllegalStateException && !error.message.isNullOrBlank()) {
+                        error.message
+                    } else {
+                        error.toFriendlySpanishError("No se pudo tomar uno de los pedidos.")
+                    }
+                }
+            }
+        }
+        return BatchClaimResult(
+            claimedIds = claimed,
+            skippedCount = skipped,
+            firstErrorMessage = firstError,
+        )
     }
 
     suspend fun markOrderDelivered(

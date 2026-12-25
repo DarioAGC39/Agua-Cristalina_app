@@ -1,5 +1,10 @@
 package com.example.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +45,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -99,7 +106,8 @@ fun DriverOrdersScreen(
     companyPricing: CompanyPricing,
     accessoryPricing: DriverAccessoryPricing,
     isBusy: Boolean,
-    onClaimOrder: (String) -> Unit,
+    onClaimOrder: (orderId: String, onSuccess: () -> Unit) -> Unit,
+    onClaimOrders: (orderIds: List<String>, onSuccess: () -> Unit) -> Unit,
     onDeliverOrder: (order: WaterOrder, finalTotalAmount: Long) -> Unit,
     onCancelOrder: (String) -> Unit,
     onDeleteCancelledManual: (String) -> Unit,
@@ -119,6 +127,7 @@ fun DriverOrdersScreen(
     var showManualSheet by remember { mutableStateOf(false) }
     var orderToDeliver by remember { mutableStateOf<WaterOrder?>(null) }
     var selectedOrderForRoute by remember { mutableStateOf<WaterOrder?>(null) }
+    var selectedOrderIds by remember { mutableStateOf(emptySet<String>()) }
 
     val pendingList = (pendingOrdersState as? UiState.Success)?.data.orEmpty()
     val driverList = (driverOrdersState as? UiState.Success)?.data.orEmpty()
@@ -126,11 +135,20 @@ fun DriverOrdersScreen(
     val deliveredOrCancelled = driverList.filter {
         it.parsedStatus == OrderStatus.DELIVERED || it.parsedStatus == OrderStatus.CANCELLED
     }
+    val activeSelectedOrders = remember(pendingList, selectedOrderIds) {
+        pendingList.filter { it.id in selectedOrderIds }
+    }
+    val showBatchBar = selectedFilter == DriverOrderFilter.PENDING && activeSelectedOrders.isNotEmpty()
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = if (showBatchBar) 168.dp else 92.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -210,11 +228,43 @@ fun DriverOrdersScreen(
                                     )
                                 }
                             } else {
+                                if (pendingList.size >= 2 || activeSelectedOrders.isNotEmpty()) {
+                                    item(key = "multi_select_header") {
+                                        MultiOrderSelectionHeader(
+                                            totalPendingCount = pendingList.size,
+                                            selectedCount = activeSelectedOrders.size,
+                                            onToggleSelectAll = {
+                                                selectedOrderIds = if (activeSelectedOrders.size == pendingList.size) {
+                                                    emptySet()
+                                                } else {
+                                                    pendingList.map { it.id }.toSet()
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                                 items(pendingList, key = { it.id }) { order ->
+                                    val isSelected = order.id in selectedOrderIds
                                     DriverOrderCard(
                                         order = order,
+                                        isBusy = isBusy,
+                                        isSelectable = pendingList.size >= 2 || activeSelectedOrders.isNotEmpty(),
+                                        isSelected = isSelected,
+                                        stopNumber = null,
+                                        onToggleSelect = {
+                                            selectedOrderIds = if (isSelected) {
+                                                selectedOrderIds - order.id
+                                            } else {
+                                                selectedOrderIds + order.id
+                                            }
+                                        },
                                         onOpenDetails = { selectedOrderForRoute = order },
-                                        onClaim = { onClaimOrder(order.id) },
+                                        onClaim = {
+                                            onClaimOrder(order.id) {
+                                                selectedOrderIds = selectedOrderIds - order.id
+                                                selectedFilter = DriverOrderFilter.EN_ROUTE
+                                            }
+                                        },
                                         onDeliver = {},
                                         onCancel = {},
                                         onDelete = {},
@@ -240,13 +290,23 @@ fun DriverOrdersScreen(
                                     EmptyStateCard(
                                         icon = Icons.Outlined.DeliveryDining,
                                         title = "Nada en camino",
-                                        subtitle = "Toma un pedido en «Disponibles» o registra uno manual para comenzar tu ruta.",
+                                        subtitle = "Toma uno o varios pedidos en «Disponibles» o registra uno manual para comenzar tu ruta.",
                                     )
                                 }
                             } else {
-                                items(enRouteList, key = { it.id }) { order ->
+                                if (enRouteList.size >= 2) {
+                                    item(key = "active_route_load") {
+                                        ActiveRouteLoadCard(enRouteOrders = enRouteList)
+                                    }
+                                }
+                                itemsIndexed(enRouteList, key = { _, order -> order.id }) { index, order ->
                                     DriverOrderCard(
                                         order = order,
+                                        isBusy = isBusy,
+                                        isSelectable = false,
+                                        isSelected = false,
+                                        stopNumber = if (enRouteList.size >= 2) index + 1 else null,
+                                        onToggleSelect = {},
                                         onOpenDetails = { selectedOrderForRoute = order },
                                         onClaim = {},
                                         onDeliver = { orderToDeliver = order },
@@ -281,6 +341,11 @@ fun DriverOrdersScreen(
                                 items(deliveredOrCancelled, key = { it.id }) { order ->
                                     DriverOrderCard(
                                         order = order,
+                                        isBusy = isBusy,
+                                        isSelectable = false,
+                                        isSelected = false,
+                                        stopNumber = null,
+                                        onToggleSelect = {},
                                         onOpenDetails = { selectedOrderForRoute = order },
                                         onClaim = {},
                                         onDeliver = {},
@@ -295,25 +360,54 @@ fun DriverOrdersScreen(
             }
         }
 
-        ExtendedFloatingActionButton(
-            onClick = { showManualSheet = true },
-            icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-            text = { Text("Venta directa") },
+        AnimatedVisibility(
+            visible = !showBatchBar,
+            enter = fadeIn(),
+            exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(16.dp)
-                .testTag("add_manual_order_fab"),
-        )
+                .padding(16.dp),
+        ) {
+            ExtendedFloatingActionButton(
+                onClick = { showManualSheet = true },
+                icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                text = { Text("Venta directa") },
+                modifier = Modifier.testTag("add_manual_order_fab"),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showBatchBar,
+            enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            BatchClaimBottomBar(
+                selectedOrders = activeSelectedOrders,
+                isBusy = isBusy,
+                onClearSelection = { selectedOrderIds = emptySet() },
+                onClaimSelected = {
+                    onClaimOrders(activeSelectedOrders.map { it.id }) {
+                        selectedOrderIds = emptySet()
+                        selectedFilter = DriverOrderFilter.EN_ROUTE
+                    }
+                },
+            )
+        }
     }
 
     selectedOrderForRoute?.let { order ->
         OrderDetailRouteSheet(
             order = order,
+            isBusy = isBusy,
             onDismiss = { selectedOrderForRoute = null },
             onClaim = {
-                onClaimOrder(order.id)
-                selectedOrderForRoute = null
-                selectedFilter = DriverOrderFilter.EN_ROUTE
+                onClaimOrder(order.id) {
+                    selectedOrderForRoute = null
+                    selectedFilter = DriverOrderFilter.EN_ROUTE
+                }
             },
             onDeliver = {
                 selectedOrderForRoute = null
@@ -372,6 +466,11 @@ private fun LoadingPlaceholder() {
 @Composable
 private fun DriverOrderCard(
     order: WaterOrder,
+    isBusy: Boolean,
+    isSelectable: Boolean,
+    isSelected: Boolean,
+    stopNumber: Int?,
+    onToggleSelect: () -> Unit,
     onOpenDetails: () -> Unit,
     onClaim: () -> Unit,
     onDeliver: () -> Unit,
@@ -383,8 +482,19 @@ private fun DriverOrderCard(
     Surface(
         onClick = onOpenDetails,
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+            },
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("driver_order_card_${order.id}"),
@@ -395,12 +505,39 @@ private fun DriverOrderCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = order.customerName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                if (isSelectable) {
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { onToggleSelect() },
+                        enabled = !isBusy,
+                        modifier = Modifier.testTag("select_order_checkbox_${order.id}"),
                     )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (stopNumber != null) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.primary,
+                            ) {
+                                Text(
+                                    text = "Parada $stopNumber",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = order.customerName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
                     Text(
                         text = "${formatDayLabel(order.dayKey)} · ${formatTimeShort(order.createdAt)}",
                         style = MaterialTheme.typography.bodySmall,
@@ -505,9 +642,10 @@ private fun DriverOrderCard(
                 when (order.parsedStatus) {
                     OrderStatus.PENDING -> Button(
                         onClick = onClaim,
+                        enabled = !isBusy,
                         modifier = Modifier.height(48.dp).testTag("claim_order_${order.id}"),
                     ) {
-                        Text("Tomar pedido")
+                        Text(if (isBusy) "Asignando..." else "Tomar pedido")
                     }
                     OrderStatus.EN_ROUTE -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         IconButton(
@@ -558,6 +696,7 @@ private fun DriverOrderCard(
 @Composable
 private fun OrderDetailRouteSheet(
     order: WaterOrder,
+    isBusy: Boolean,
     onDismiss: () -> Unit,
     onClaim: () -> Unit,
     onDeliver: () -> Unit,
@@ -791,9 +930,10 @@ private fun OrderDetailRouteSheet(
             when (order.parsedStatus) {
                 OrderStatus.PENDING -> Button(
                     onClick = onClaim,
+                    enabled = !isBusy,
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("sheet_claim_button"),
                 ) {
-                    Text("Tomar este pedido")
+                    Text(if (isBusy) "Asignando..." else "Tomar este pedido")
                 }
                 OrderStatus.EN_ROUTE -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(

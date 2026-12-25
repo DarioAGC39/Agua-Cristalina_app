@@ -123,38 +123,45 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
+    function isValidOptionalStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOrderQuantities(data) {
+      let b1 = data.get('botellonQty', 0);
+      let b2 = data.get('paca24Qty', 0);
+      let b3 = data.get('bolsa6lQty', 0);
+      let b4 = data.get('hielo3kgQty', 0);
+      let b5 = data.get('botellonNuevoQty', 0);
+      let b6 = data.get('valvulaQty', 0);
+      let b7 = data.get('baseQty', 0);
+      return isValidQty(b1) && isValidQty(b2) && isValidQty(b3) && isValidQty(b4) &&
+        isValidQty(b5) && isValidQty(b6) && isValidQty(b7) &&
+        data.totalItems is int && data.totalItems >= 1 && data.totalItems <= 2000 &&
+        data.totalItems == (b1 + b2 + b3 + b4 + b5 + b6 + b7);
+    }
+
     function isValidOrder(data) {
       return data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128 &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
-        (!('driverId' in data) || (data.driverId is string && data.driverId.size() >= 1 && data.driverId.size() <= 128)) &&
-        (!('driverName' in data) || (data.driverName is string && data.driverName.size() <= 80)) &&
-        (!('driverPhone' in data) || (data.driverPhone is string && data.driverPhone.size() <= 24)) &&
+        (!('driverId' in data) || data.driverId == null || data.driverId == '' || (data.driverId is string && data.driverId.size() >= 1 && data.driverId.size() <= 128)) &&
+        isValidOptionalStr(data, 'driverName', 80) &&
+        isValidOptionalStr(data, 'driverPhone', 24) &&
         data.deliveryAddress is string && data.deliveryAddress.size() >= 3 && data.deliveryAddress.size() <= 160 &&
-        (!('customerPhone' in data) || (data.customerPhone is string && data.customerPhone.size() <= 24)) &&
-        (!('notes' in data) || (data.notes is string && data.notes.size() <= 200)) &&
-        (!('customerLat' in data) || (data.customerLat is number && data.customerLat >= -90 && data.customerLat <= 90)) &&
-        (!('customerLng' in data) || (data.customerLng is number && data.customerLng >= -180 && data.customerLng <= 180)) &&
+        isValidOptionalStr(data, 'customerPhone', 24) &&
+        isValidOptionalStr(data, 'notes', 200) &&
+        (!('customerLat' in data) || data.customerLat == null || (data.customerLat is number && data.customerLat >= -90 && data.customerLat <= 90)) &&
+        (!('customerLng' in data) || data.customerLng == null || (data.customerLng is number && data.customerLng >= -180 && data.customerLng <= 180)) &&
         data.paymentMethod == 'CASH' &&
         data.status in ['PENDING', 'EN_ROUTE', 'DELIVERED', 'CANCELLED'] &&
         isValidDayKey(data.dayKey) &&
-        isValidQty(data.botellonQty) &&
-        isValidQty(data.paca24Qty) &&
-        isValidQty(data.bolsa6lQty) &&
-        isValidQty(data.hielo3kgQty) &&
-        isValidQty(data.botellonNuevoQty) &&
-        isValidQty(data.valvulaQty) &&
-        isValidQty(data.baseQty) &&
-        data.totalItems is int && data.totalItems >= 1 && data.totalItems <= 2000 &&
-        data.totalItems == (
-          data.botellonQty + data.paca24Qty + data.bolsa6lQty + data.hielo3kgQty +
-          data.botellonNuevoQty + data.valvulaQty + data.baseQty
-        ) &&
+        isValidOrderQuantities(data) &&
         data.totalAmount is int && data.totalAmount >= 0 && data.totalAmount <= 50000000 &&
-        (!('estimatedCost' in data) || (data.estimatedCost is int && data.estimatedCost >= 0 && data.estimatedCost <= 50000000)) &&
+        (!('estimatedCost' in data) || data.estimatedCost == null || (data.estimatedCost is int && data.estimatedCost >= 0 && data.estimatedCost <= 50000000)) &&
         data.manualOrder is bool &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt) &&
-        (!('deliveredAt' in data) || isValidTimestamp(data.deliveredAt));
+        (!('deliveredAt' in data) || data.deliveredAt == null || isValidTimestamp(data.deliveredAt));
     }
 
     function isValidClientOrderPricing(data) {
@@ -444,6 +451,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         existing().status != 'DELIVERED' &&
         existing().status != 'CANCELLED' &&
+        isValidTimestamp(incoming().updatedAt) &&
         (
           // Action: Customer cancels pending order
           (
@@ -452,24 +460,29 @@ service cloud.firestore {
             incoming().status == 'CANCELLED' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           ) ||
-          // Driver/Admin actions (evaluated once)
+          // Driver/Admin actions (validates only changed fields to stay well under CEL expression limits)
           (
             isDriverOrAdmin() && (
-              // Claim a pending order
+              // Claim a pending order (allows unassigned missing, null, or empty driverId)
               (
                 existing().status == 'PENDING' &&
-                !('driverId' in existing()) &&
+                (!('driverId' in existing()) || existing().driverId == null || existing().driverId == '') &&
                 incoming().driverId == request.auth.uid &&
                 incoming().status == 'EN_ROUTE' &&
+                isValidOptionalStr(incoming(), 'driverName', 80) &&
+                isValidOptionalStr(incoming(), 'driverPhone', 24) &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['driverId', 'driverName', 'driverPhone', 'status', 'updatedAt'])
               ) ||
-              // Assigned driver marks order as delivered (can adjust final totalAmount/estimatedCost for custom-priced accessories)
+              // Assigned driver marks order as delivered
               (
                 ('driverId' in existing()) &&
                 existing().driverId == request.auth.uid &&
                 existing().status == 'EN_ROUTE' &&
                 incoming().driverId == existing().driverId &&
                 incoming().status == 'DELIVERED' &&
+                incoming().totalAmount is int && incoming().totalAmount >= 0 && incoming().totalAmount <= 50000000 &&
+                (!('estimatedCost' in incoming()) || incoming().estimatedCost == null || (incoming().estimatedCost is int && incoming().estimatedCost >= 0 && incoming().estimatedCost <= 50000000)) &&
+                isValidTimestamp(incoming().deliveredAt) &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['status', 'totalAmount', 'estimatedCost', 'deliveredAt', 'updatedAt'])
               ) ||
               // Assigned driver cancels an en-route order
@@ -483,8 +496,7 @@ service cloud.firestore {
               )
             )
           )
-        ) &&
-        isValidOrder(incoming());
+        );
 
       allow delete: if isDriverOrAdmin() &&
         isValidId(orderId) &&

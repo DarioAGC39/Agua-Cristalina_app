@@ -370,6 +370,33 @@ data class WaterOrder(
     }.joinToString(" · ")
 }
 
+data class BatchClaimResult(
+    val claimedIds: List<String>,
+    val skippedCount: Int,
+    val firstErrorMessage: String? = null,
+) {
+    val claimedCount: Int get() = claimedIds.size
+}
+
+fun summarizeOrdersLoad(orders: List<WaterOrder>): String {
+    val botellon = orders.sumOf { it.botellonQty }
+    val paca24 = orders.sumOf { it.paca24Qty }
+    val bolsa6l = orders.sumOf { it.bolsa6lQty }
+    val hielo3kg = orders.sumOf { it.hielo3kgQty }
+    val botellonNuevo = orders.sumOf { it.botellonNuevoQty }
+    val valvula = orders.sumOf { it.valvulaQty }
+    val base = orders.sumOf { it.baseQty }
+    return buildList {
+        if (botellon > 0) add("$botellon botellón${if (botellon > 1) "es" else ""}")
+        if (paca24 > 0) add("$paca24 paca${if (paca24 > 1) "s" else ""} x24")
+        if (bolsa6l > 0) add("$bolsa6l bolsa${if (bolsa6l > 1) "s" else ""} 6L")
+        if (hielo3kg > 0) add("$hielo3kg hielo${if (hielo3kg > 1) "s" else ""} 3kg")
+        if (botellonNuevo > 0) add("$botellonNuevo bot. nuevo${if (botellonNuevo > 1) "s" else ""}")
+        if (valvula > 0) add("$valvula válvula${if (valvula > 1) "s" else ""}")
+        if (base > 0) add("$base base${if (base > 1) "s" else ""}")
+    }.joinToString(" · ")
+}
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>

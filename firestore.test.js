@@ -394,4 +394,74 @@ test("Server verifies client order totalAmount against official config/pricing",
   );
 });
 
+test("Driver can claim pending orders with empty/null driverId or legacy missing accessory qty, and second driver cannot steal", async () => {
+  const adminDb = ctx(ADMIN_UID, ADMIN_EMAIL, true);
+  const driverDb = ctx(DRIVER_UID, DRIVER_EMAIL, true);
+  const driver2Db = ctx("driver_pedro_04", "pedro.gomez@example.com", true);
+  const ts = new Date(Date.now() - 5000);
+
+  await adminDb.collection("authorized_drivers").doc(DRIVER_EMAIL).set({
+    email: DRIVER_EMAIL,
+    displayName: "Carlos Ruiz",
+    active: true,
+    createdBy: ADMIN_UID,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  await adminDb.collection("authorized_drivers").doc("pedro.gomez@example.com").set({
+    email: "pedro.gomez@example.com",
+    displayName: "Pedro Gomez",
+    active: true,
+    createdBy: ADMIN_UID,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+
+  // Simulate a legacy/partial order seeded with driverId: "", customerLat: null, missing newer qty fields
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("orders").doc("ord_legacy").set({
+      customerId: CLIENT_UID,
+      customerName: "Cliente Antiguo",
+      driverId: "",
+      customerLat: null,
+      customerLng: null,
+      deliveryAddress: "Carrera 10 # 5-20",
+      paymentMethod: "CASH",
+      status: "PENDING",
+      dayKey: "2026-12-24",
+      botellonQty: 2,
+      paca24Qty: 0,
+      bolsa6lQty: 1,
+      hielo3kgQty: 0,
+      totalItems: 3,
+      totalAmount: 14000,
+      manualOrder: false,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  // First authorized driver CAN claim it cleanly
+  await assertSucceeds(
+    driverDb.collection("orders").doc("ord_legacy").update({
+      driverId: DRIVER_UID,
+      driverName: "Carlos Ruiz",
+      driverPhone: "3009998877",
+      status: "EN_ROUTE",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Second authorized driver CANNOT steal the already-claimed order
+  await assertFails(
+    driver2Db.collection("orders").doc("ord_legacy").update({
+      driverId: "driver_pedro_04",
+      driverName: "Pedro Gomez",
+      status: "EN_ROUTE",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+
 

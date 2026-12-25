@@ -575,7 +575,7 @@ class AguaViewModel(
         }
     }
 
-    fun claimOrder(orderId: String) {
+    fun claimOrder(orderId: String, onSuccess: () -> Unit = {}) {
         val profile = (userProfileState.value as? UiState.Success)?.data
         val driverAuth = (authorizedDriverState.value as? UiState.Success)?.data
         val driverName = driverAuth?.displayName?.ifBlank {
@@ -583,11 +583,64 @@ class AguaViewModel(
         } ?: profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
         val driverPhone = driverAuth?.phone?.ifBlank { profile?.phone.orEmpty() }
             ?: profile?.phone.orEmpty()
-        launchAction(
-            successMsg = "Pedido asignado a ti · Cliente notificado",
-            errorFallback = "Este pedido ya no está disponible.",
-        ) {
-            repository.claimOrder(currentUserId, driverName, driverPhone, orderId)
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                repository.claimOrder(currentUserId, driverName, driverPhone, orderId)
+                    .onSuccess {
+                        _messages.tryEmit("Pedido asignado a ti · Cliente notificado")
+                        onSuccess()
+                    }
+                    .onFailure { error ->
+                        val friendly = if (error is IllegalStateException && !error.message.isNullOrBlank()) {
+                            error.message.orEmpty()
+                        } else {
+                            error.toFriendlySpanishError("Este pedido ya no está disponible.")
+                        }
+                        _messages.tryEmit(friendly)
+                    }
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
+    fun claimOrders(orderIds: List<String>, onSuccess: () -> Unit = {}) {
+        val distinctIds = orderIds.distinct()
+        if (distinctIds.isEmpty()) return
+        if (distinctIds.size == 1) {
+            claimOrder(distinctIds.first(), onSuccess)
+            return
+        }
+        val profile = (userProfileState.value as? UiState.Success)?.data
+        val driverAuth = (authorizedDriverState.value as? UiState.Success)?.data
+        val driverName = driverAuth?.displayName?.ifBlank {
+            profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        } ?: profile?.displayName?.ifBlank { googleDisplayName } ?: googleDisplayName
+        val driverPhone = driverAuth?.phone?.ifBlank { profile?.phone.orEmpty() }
+            ?: profile?.phone.orEmpty()
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                val result = repository.claimOrders(currentUserId, driverName, driverPhone, distinctIds)
+                when {
+                    result.claimedCount == 0 -> {
+                        _messages.tryEmit(result.firstErrorMessage ?: "No se pudieron tomar los pedidos seleccionados.")
+                    }
+                    result.skippedCount == 0 -> {
+                        _messages.tryEmit("${result.claimedCount} pedidos asignados a tu salida · Revisa «En curso»")
+                        onSuccess()
+                    }
+                    else -> {
+                        _messages.tryEmit(
+                            "Se tomaron ${result.claimedCount} de ${distinctIds.size} pedidos · ${result.skippedCount} ya no estaba disponible."
+                        )
+                        onSuccess()
+                    }
+                }
+            } finally {
+                _isBusy.value = false
+            }
         }
     }
 

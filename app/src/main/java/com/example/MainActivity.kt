@@ -647,6 +647,7 @@ private fun AuthenticatedApp(
                                                     accessoryPricing = accessoryPricing,
                                                     isBusy = isBusy,
                                                     onClaimOrder = viewModel::claimOrder,
+                                                    onClaimOrders = viewModel::claimOrders,
                                                     onDeliverOrder = viewModel::deliverOrder,
                                                     onCancelOrder = viewModel::cancelOrder,
                                                     onDeleteCancelledManual = viewModel::deleteCancelledManualOrder,
