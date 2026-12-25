@@ -5,7 +5,9 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 
 @Keep
 @IgnoreExtraProperties
@@ -77,19 +79,52 @@ data class OfficeSale(
     }.joinToString(" · ")
 }
 
-enum class ReportPeriod(val label: String) {
-    TODAY("Hoy"),
-    WEEK("7 días"),
-    MONTH("30 días"),
-    ALL("Todo");
+enum class ReportPeriod(
+    val label: String,
+    val maxOrders: Long,
+    val maxOfficeSales: Long,
+) {
+    TODAY("Hoy", 400L, 400L),
+    WEEK("7 días", 1800L, 1000L),
+    MONTH("30 días", 6500L, 2500L),
+    PREV_MONTH("Mes ant.", 6500L, 2500L);
 
-    fun matchesDayKey(dayKey: String, today: String = todayDayKey()): Boolean = when (this) {
-        TODAY -> dayKey == today
-        WEEK -> dayKey >= shiftDayKey(today, -6) && dayKey <= today
-        MONTH -> dayKey >= shiftDayKey(today, -29) && dayKey <= today
-        ALL -> true
+    fun dateRange(today: String = todayDayKey()): Pair<String, String> = when (this) {
+        TODAY -> today to today
+        WEEK -> shiftDayKey(today, -6) to today
+        MONTH -> shiftDayKey(today, -29) to today
+        PREV_MONTH -> previousMonthRange(today)
+    }
+
+    fun matchesDayKey(dayKey: String, today: String = todayDayKey()): Boolean {
+        val (start, end) = dateRange(today)
+        return dayKey in start..end
     }
 }
+
+private fun previousMonthRange(today: String): Pair<String, String> {
+    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val date = runCatching { sdf.parse(today) }.getOrNull() ?: return shiftDayKey(today, -30) to today
+    val cal = Calendar.getInstance().apply {
+        time = date
+        set(Calendar.DAY_OF_MONTH, 1)
+        add(Calendar.MONTH, -1)
+    }
+    val start = sdf.format(cal.time)
+    cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+    val end = sdf.format(cal.time)
+    return start to end
+}
+
+data class BossReportData(
+    val period: ReportPeriod,
+    val startDayKey: String,
+    val endDayKey: String,
+    val orders: List<WaterOrder> = emptyList(),
+    val officeSales: List<OfficeSale> = emptyList(),
+    val ordersHitLimit: Boolean = false,
+    val officeSalesHitLimit: Boolean = false,
+)
 
 data class DriverPerformanceRow(
     val driverKey: String,

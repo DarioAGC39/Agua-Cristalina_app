@@ -24,16 +24,20 @@ import androidx.compose.material.icons.outlined.Business
 import androidx.compose.material.icons.outlined.DeliveryDining
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,12 +52,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AuthorizedDriver
+import com.example.data.BossReportData
 import com.example.data.CompanyPricing
 import com.example.data.DriverPerformanceRow
-import com.example.data.OfficeSale
 import com.example.data.ReportPeriod
 import com.example.data.UiState
-import com.example.data.WaterOrder
 import com.example.data.WaterProduct
 import com.example.data.buildBossReportSnapshot
 import com.example.data.formatCop
@@ -68,20 +71,36 @@ private enum class BossSectionTab(val label: String) {
 
 @Composable
 fun BossDashboardScreen(
-    ordersState: UiState<List<WaterOrder>>,
-    officeSalesState: UiState<List<OfficeSale>>,
+    selectedPeriod: ReportPeriod,
+    reportState: UiState<BossReportData>,
     driversState: UiState<List<AuthorizedDriver>>,
     pricing: CompanyPricing,
+    onSelectPeriod: (ReportPeriod) -> Unit,
+    onRefresh: () -> Unit,
     onExportMessage: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var selectedPeriod by remember { mutableStateOf(ReportPeriod.MONTH) }
     var selectedTab by remember { mutableStateOf(BossSectionTab.SUMMARY) }
 
-    val allOrders = (ordersState as? UiState.Success)?.data.orEmpty()
-    val allOfficeSales = (officeSalesState as? UiState.Success)?.data.orEmpty()
+    LaunchedEffect(Unit) {
+        if (reportState is UiState.Loading) {
+            onSelectPeriod(selectedPeriod)
+        }
+    }
+
+    val reportData = (reportState as? UiState.Success)?.data
+    val allOrders = reportData?.orders.orEmpty()
+    val allOfficeSales = reportData?.officeSales.orEmpty()
     val allDrivers = (driversState as? UiState.Success)?.data.orEmpty()
+    val activeRange = remember(selectedPeriod, reportData) {
+        if (reportData != null) reportData.startDayKey to reportData.endDayKey
+        else selectedPeriod.dateRange()
+    }
+    val rangeLabel = remember(activeRange) {
+        if (activeRange.first == activeRange.second) formatDayLabel(activeRange.first)
+        else "${formatDayLabel(activeRange.first)} — ${formatDayLabel(activeRange.second)}"
+    }
 
     val snapshot = remember(selectedPeriod, allOrders, allOfficeSales, allDrivers, pricing) {
         buildBossReportSnapshot(
@@ -99,17 +118,33 @@ fun BossDashboardScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "Panel ejecutivo de Jefe",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = "Ventas de oficina, ganancias de domiciliarios, contratos y reportes para contabilidad.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Panel ejecutivo de Jefe",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "Rango: $rangeLabel · Ventas de oficina, domiciliarios y contratos.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.testTag("boss_refresh_report"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Refresh,
+                        contentDescription = "Actualizar reporte",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
             Spacer(Modifier.height(10.dp))
             Row(
@@ -119,9 +154,64 @@ fun BossDashboardScreen(
                 ReportPeriod.entries.forEach { period ->
                     FilterChip(
                         selected = selectedPeriod == period,
-                        onClick = { selectedPeriod = period },
+                        onClick = { onSelectPeriod(period) },
                         label = { Text(period.label) },
                         modifier = Modifier.testTag("boss_period_${period.name.lowercase()}"),
+                    )
+                }
+            }
+        }
+
+        if (reportState is UiState.Loading) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = "Cargando movimientos de «${selectedPeriod.label}»…",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+            return@LazyColumn
+        }
+
+        if (reportState is UiState.Error) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Outlined.Analytics,
+                    title = "No se pudo cargar el reporte",
+                    subtitle = reportState.message,
+                    actionLabel = "Reintentar",
+                    onAction = onRefresh,
+                )
+            }
+            return@LazyColumn
+        }
+
+        if (reportData?.ordersHitLimit == true || reportData?.officeSalesHitLimit == true) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "Este periodo alcanzó el tope de lectura gratuita (${selectedPeriod.maxOrders} pedidos / ${selectedPeriod.maxOfficeSales} ventas de oficina). Usa un rango más corto para ver el 100%.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(12.dp),
                     )
                 }
             }

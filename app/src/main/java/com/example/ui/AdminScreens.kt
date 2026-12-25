@@ -896,6 +896,10 @@ fun AdminPricingScreen(
 @Composable
 fun AdminOrdersOverviewScreen(
     ordersState: UiState<List<WaterOrder>>,
+    dayKey: String,
+    onPrevDay: () -> Unit,
+    onNextDay: () -> Unit,
+    onSelectToday: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -914,6 +918,13 @@ fun AdminOrdersOverviewScreen(
             Text(
                 text = "Pedidos de la empresa",
                 style = MaterialTheme.typography.headlineMedium,
+            )
+            Spacer(Modifier.height(10.dp))
+            DaySelectorBar(
+                dayKey = dayKey,
+                onPrevDay = onPrevDay,
+                onNextDay = onNextDay,
+                onSelectToday = onSelectToday,
             )
             Spacer(Modifier.height(10.dp))
             Row(

@@ -209,11 +209,12 @@ class AguaCristalinaRepository(
         )
     }
 
-    fun observeAllOrdersAdmin(adminUid: String): Flow<List<WaterOrder>> = flow {
+    fun observeAllOrdersAdmin(adminUid: String, dayKey: String = todayDayKey()): Flow<List<WaterOrder>> = flow {
         val path = "orders"
         emitAll(
             db.collection("orders")
-                .limit(ADMIN_ORDERS_LIMIT)
+                .whereEqualTo("dayKey", dayKey)
+                .limit(ADMIN_DAY_ORDERS_LIMIT)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(WaterOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -224,6 +225,32 @@ class AguaCristalinaRepository(
                     throw error
                 }
         )
+    }
+
+    suspend fun fetchOrdersForDateRange(
+        userId: String,
+        startDayKey: String,
+        endDayKey: String,
+        maxResults: Long = 6500L,
+    ): Result<List<WaterOrder>> {
+        val path = "orders"
+        return try {
+            requireUserId(userId)
+            val snapshot = db.collection("orders")
+                .whereGreaterThanOrEqualTo("dayKey", startDayKey)
+                .whereLessThanOrEqualTo("dayKey", endDayKey)
+                .limit(maxResults)
+                .get()
+                .await()
+            val list = snapshot.toObjects(WaterOrder::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun saveUserProfile(
@@ -871,6 +898,6 @@ class AguaCristalinaRepository(
         const val CUSTOMER_ORDERS_LIMIT = 50L
         const val DRIVER_ORDERS_LIMIT = 100L
         const val PENDING_ORDERS_LIMIT = 30L
-        const val ADMIN_ORDERS_LIMIT = 100L
+        const val ADMIN_DAY_ORDERS_LIMIT = 400L
     }
 }

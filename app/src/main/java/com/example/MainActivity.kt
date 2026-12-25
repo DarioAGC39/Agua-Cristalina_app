@@ -792,20 +792,30 @@ private fun AuthenticatedApp(
                                             val adminOrdersState by viewModel.adminOrdersState.collectAsStateWithLifecycle()
                                             AdminOrdersOverviewScreen(
                                                 ordersState = adminOrdersState,
+                                                dayKey = selectedDayKey,
+                                                onPrevDay = { viewModel.shiftSelectedDay(-1) },
+                                                onNextDay = { viewModel.shiftSelectedDay(1) },
+                                                onSelectToday = viewModel::selectToday,
                                                 modifier = contentModifier,
                                             )
                                         }
                                     }
                                     UserRole.BOSS -> when (bossTab) {
                                         BossTab.SUMMARY -> {
-                                            val adminOrdersState by viewModel.adminOrdersState.collectAsStateWithLifecycle()
-                                            val officeSalesState by viewModel.officeSalesState.collectAsStateWithLifecycle()
+                                            val reportPeriod by viewModel.bossReportPeriod.collectAsStateWithLifecycle()
+                                            val reportState by viewModel.bossReportState.collectAsStateWithLifecycle()
                                             val driversState by viewModel.authorizedDriversState.collectAsStateWithLifecycle()
                                             BossDashboardScreen(
-                                                ordersState = adminOrdersState,
-                                                officeSalesState = officeSalesState,
+                                                selectedPeriod = reportPeriod,
+                                                reportState = reportState,
                                                 driversState = driversState,
                                                 pricing = companyPricing,
+                                                onSelectPeriod = { period ->
+                                                    viewModel.selectBossReportPeriod(period, forceRefresh = false)
+                                                },
+                                                onRefresh = {
+                                                    viewModel.loadBossReport(reportPeriod, forceRefresh = true)
+                                                },
                                                 onExportMessage = { msg ->
                                                     scope.launch { snackbarHostState.showSnackbar(msg) }
                                                 },

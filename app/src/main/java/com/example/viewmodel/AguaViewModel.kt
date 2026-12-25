@@ -7,6 +7,7 @@ import com.example.data.ADMIN_EMAIL
 import com.example.data.AguaCristalinaRepository
 import com.example.data.AuthorizedBoss
 import com.example.data.AuthorizedDriver
+import com.example.data.BossReportData
 import com.example.data.BusinessRepository
 import com.example.data.CompanyPricing
 import com.example.data.ContractCompany
@@ -17,6 +18,7 @@ import com.example.data.ExpenseCategory
 import com.example.data.OfficeSale
 import com.example.data.OrderQuantities
 import com.example.data.OrderStatus
+import com.example.data.ReportPeriod
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.UserRole
@@ -28,6 +30,8 @@ import com.example.util.PasswordUtils
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -140,25 +144,39 @@ class AguaViewModel(
             initial = if (isAdminAccount) UiState.Loading else UiState.Success(emptyList()),
         )
 
+    private val _selectedDayKey = MutableStateFlow(todayDayKey())
+    val selectedDayKey: StateFlow<String> = _selectedDayKey.asStateFlow()
+
     val adminOrdersState: StateFlow<UiState<List<WaterOrder>>> =
-        isAuthorizedBoss.flatMapLatest { allowed ->
-            if (allowed) repository.observeAllOrdersAdmin(currentUserId)
-            else flowOf(emptyList())
-        }.toUiStateFlow(
-            "AguaVM",
-            "No se pudieron cargar los pedidos de la empresa.",
-            initial = if (isAdminAccount) UiState.Loading else UiState.Success(emptyList()),
-        )
+        combine(isAuthorizedBoss, selectedDayKey) { allowed, dayKey -> allowed to dayKey }
+            .distinctUntilChanged()
+            .flatMapLatest { (allowed, dayKey) ->
+                if (allowed) repository.observeAllOrdersAdmin(currentUserId, dayKey)
+                else flowOf(emptyList())
+            }.toUiStateFlow(
+                "AguaVM",
+                "No se pudieron cargar los pedidos de la empresa.",
+                initial = if (isAdminAccount) UiState.Loading else UiState.Success(emptyList()),
+            )
 
     val officeSalesState: StateFlow<UiState<List<OfficeSale>>> =
-        isAuthorizedBoss.flatMapLatest { allowed ->
-            if (allowed) businessRepository.observeOfficeSales(currentUserId)
-            else flowOf(emptyList())
-        }.toUiStateFlow(
-            "AguaVM",
-            "No se pudieron cargar las ventas de oficina.",
-            initial = if (isAdminAccount) UiState.Loading else UiState.Success(emptyList()),
-        )
+        combine(isAuthorizedBoss, selectedDayKey) { allowed, dayKey -> allowed to dayKey }
+            .distinctUntilChanged()
+            .flatMapLatest { (allowed, dayKey) ->
+                if (allowed) businessRepository.observeOfficeSalesForDay(currentUserId, dayKey)
+                else flowOf(emptyList())
+            }.toUiStateFlow(
+                "AguaVM",
+                "No se pudieron cargar las ventas de oficina.",
+                initial = if (isAdminAccount) UiState.Loading else UiState.Success(emptyList()),
+            )
+
+    private val bossReportCache = mutableMapOf<String, BossReportData>()
+    private val _bossReportPeriod = MutableStateFlow(ReportPeriod.TODAY)
+    val bossReportPeriod: StateFlow<ReportPeriod> = _bossReportPeriod.asStateFlow()
+
+    private val _bossReportState = MutableStateFlow<UiState<BossReportData>>(UiState.Loading)
+    val bossReportState: StateFlow<UiState<BossReportData>> = _bossReportState.asStateFlow()
 
     val contractCompaniesState: StateFlow<UiState<List<ContractCompany>>> =
         combine(isAuthorizedDriver, isAuthorizedBoss) { driver, boss -> driver || boss }
@@ -194,9 +212,6 @@ class AguaViewModel(
 
     private val _adminWorkspaceMode = MutableStateFlow(UserRole.ADMIN)
     val adminWorkspaceMode: StateFlow<UserRole> = _adminWorkspaceMode.asStateFlow()
-
-    private val _selectedDayKey = MutableStateFlow(todayDayKey())
-    val selectedDayKey: StateFlow<String> = _selectedDayKey.asStateFlow()
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
@@ -924,6 +939,61 @@ class AguaViewModel(
                 }
             } finally {
                 _isBusy.value = false
+            }
+        }
+    }
+
+    fun selectBossReportPeriod(period: ReportPeriod, forceRefresh: Boolean = false) {
+        _bossReportPeriod.value = period
+        loadBossReport(period, forceRefresh)
+    }
+
+    fun loadBossReport(period: ReportPeriod = _bossReportPeriod.value, forceRefresh: Boolean = false) {
+        if (!isAdminAccount && !isAuthorizedBoss.value) return
+        val today = todayDayKey()
+        val (startDay, endDay) = period.dateRange(today)
+        val cacheKey = "${period.name}:$startDay..$endDay"
+        if (!forceRefresh) {
+            bossReportCache[cacheKey]?.let { cached ->
+                _bossReportState.value = UiState.Success(cached)
+                return
+            }
+        }
+        viewModelScope.launch {
+            _bossReportState.value = UiState.Loading
+            try {
+                val (ordersRes, officeRes) = coroutineScope {
+                    val ordersDef = async {
+                        repository.fetchOrdersForDateRange(currentUserId, startDay, endDay, period.maxOrders)
+                    }
+                    val officeDef = async {
+                        businessRepository.fetchOfficeSalesForDateRange(currentUserId, startDay, endDay, period.maxOfficeSales)
+                    }
+                    ordersDef.await() to officeDef.await()
+                }
+                val orders = ordersRes.getOrElse { throw it }
+                val officeSales = officeRes.getOrElse { throw it }
+                val data = BossReportData(
+                    period = period,
+                    startDayKey = startDay,
+                    endDayKey = endDay,
+                    orders = orders,
+                    officeSales = officeSales,
+                    ordersHitLimit = orders.size >= period.maxOrders,
+                    officeSalesHitLimit = officeSales.size >= period.maxOfficeSales,
+                )
+                bossReportCache[cacheKey] = data
+                if (_bossReportPeriod.value == period) {
+                    _bossReportState.value = UiState.Success(data)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (_bossReportPeriod.value == period) {
+                    _bossReportState.value = UiState.Error(
+                        e.toFriendlySpanishError("No se pudieron cargar los reportes del periodo."),
+                    )
+                }
             }
         }
     }

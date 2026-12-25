@@ -240,11 +240,12 @@ class BusinessRepository(
     }
 
     // ---- ADMIN OFFICE SALES ----
-    fun observeOfficeSales(userId: String): Flow<List<OfficeSale>> = flow {
+    fun observeOfficeSalesForDay(userId: String, dayKey: String): Flow<List<OfficeSale>> = flow {
         val path = "office_sales"
         emitAll(
             db.collection("office_sales")
-                .limit(OFFICE_SALES_LIMIT)
+                .whereEqualTo("dayKey", dayKey)
+                .limit(OFFICE_DAY_SALES_LIMIT)
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(OfficeSale::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -255,6 +256,32 @@ class BusinessRepository(
                     throw error
                 }
         )
+    }
+
+    suspend fun fetchOfficeSalesForDateRange(
+        userId: String,
+        startDayKey: String,
+        endDayKey: String,
+        maxResults: Long = 2500L,
+    ): Result<List<OfficeSale>> {
+        val path = "office_sales"
+        return try {
+            requireUserId(userId)
+            val snapshot = db.collection("office_sales")
+                .whereGreaterThanOrEqualTo("dayKey", startDayKey)
+                .whereLessThanOrEqualTo("dayKey", endDayKey)
+                .limit(maxResults)
+                .get()
+                .await()
+            val list = snapshot.toObjects(OfficeSale::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun createOfficeSale(
@@ -387,6 +414,6 @@ class BusinessRepository(
     private companion object {
         const val BOSSES_LIMIT = 20L
         const val CONTRACTS_LIMIT = 60L
-        const val OFFICE_SALES_LIMIT = 200L
+        const val OFFICE_DAY_SALES_LIMIT = 400L
     }
 }
